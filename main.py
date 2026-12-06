@@ -37,6 +37,9 @@ from handlers.broadcast import router as broadcast_router
 from handlers.ads import router as ads_router
 from ads import ads_worker, migrate_ads_v2
 from ton import ton_worker
+from social import settings as social_settings
+from social.models import ensure_social_tables
+from social.worker import social_worker
 
 
 class DBSessionMiddleware(BaseMiddleware):
@@ -101,6 +104,10 @@ class GuardMiddleware(BaseMiddleware):
 async def main():
     await ensure_new_tables()
     try:
+        await ensure_social_tables()
+    except Exception as e:
+        logger.warning(f"social tables skipped: {e}")
+    try:
         await migrate_ads_v2()
     except Exception as e:
         logger.warning(f"ads migration skipped: {e}")
@@ -157,6 +164,8 @@ async def main():
     worker_task = asyncio.create_task(retention_worker(bot))  # noqa: F841 (keep reference)
     ton_task = asyncio.create_task(ton_worker(bot))  # noqa: F841 (TON deposits)
     ads_task = asyncio.create_task(ads_worker(bot))  # noqa: F841 (channel-monetization scheduler)
+    if social_settings.SOCIAL_ENABLED:
+        social_task = asyncio.create_task(social_worker())  # noqa: F841 (daily audience snapshots of connected accounts)
 
     # Start FastAPI server in background or via uvicorn runner
     uv_config = uvicorn.Config(fastapi_app, host="0.0.0.0", port=PORT, log_level="warning")

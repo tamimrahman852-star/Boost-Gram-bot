@@ -1,0 +1,48 @@
+# Connected social accounts: setup & policy notes
+
+Profile → **Connected accounts** lets a user link YouTube, a Facebook Page and an Instagram professional account with the platform's own
+OAuth screen and see their **own** audience growth (followers, 28-day views/reach, top content, simple insights). Read-only, nothing is
+ever posted, followed or bought.
+
+## Environment variables (Render)
+| Name | Purpose |
+|---|---|
+| `ENCRYPTION_KEY` | **Required** (16+ random chars). Tokens are stored only when it is set; otherwise the feature stays off. Changing it later makes old tokens unreadable (users must reconnect). |
+| `PUBLIC_URL` | Public https URL of this backend (the OAuth callback lives here). Already used by the ad system. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Turns on YouTube. |
+| `META_APP_ID`, `META_APP_SECRET` | Turns on Facebook Pages + Instagram. |
+| `META_GRAPH_VERSION` | Optional, default `v23.0`. |
+| `SOCIAL_ENABLED=0` | Kill switch. |
+| `SOCIAL_MAX_ACCOUNTS` | Accounts per user, default 10. |
+
+The new tables (`social_accounts`, `social_snapshots`) are created automatically at start-up.
+
+## Google (YouTube)
+1. Google Cloud Console → new project → enable **YouTube Data API v3** and **YouTube Analytics API**.
+2. OAuth consent screen: External, add your privacy policy URL (`<PUBLIC_URL>/privacy`) and the scopes
+   `youtube.readonly` and `yt-analytics.readonly` (both *sensitive*: submit the app for Google verification before opening it to the public;
+   until then only listed test users can connect).
+3. Credentials → OAuth client ID (Web) → authorised redirect URI: `<PUBLIC_URL>/api/social/callback/youtube`.
+
+## Meta (Facebook Pages + Instagram)
+1. developers.facebook.com → create an app (Business type) → add **Facebook Login**.
+2. Valid OAuth redirect URI: `<PUBLIC_URL>/api/social/callback/meta`.
+3. Settings → Basic: Privacy Policy URL `<PUBLIC_URL>/privacy`; **Data deletion callback URL** `<PUBLIC_URL>/api/social/meta/data-deletion`;
+   Deauthorize callback `<PUBLIC_URL>/api/social/meta/deauthorize`.
+4. Permissions to request through App Review: `pages_show_list`, `pages_read_engagement`, `read_insights`, `instagram_basic`,
+   `instagram_manage_insights`. Until approved, only app admins/testers can connect.
+5. The Instagram account must be a Professional account linked to a Facebook Page.
+
+## What the API cannot do (and the app does not pretend to)
+* Watch history, "who watched which video" and who follows whom are **not** available from YouTube/Facebook/Instagram APIs. The app
+  shows the owner's own aggregated numbers only.
+* Facebook/Instagram numbers are only history from the day of connecting (YouTube gives 28 days immediately).
+
+## Policy checklist (Telegram Bot Developer ToS, Google, Meta)
+* No scraping; only OAuth + official APIs; read-only scopes (ToS 4.3).
+* Tokens encrypted at rest (ToS 4.4), never sent to the Mini App, never logged.
+* Disconnect deletes everything and revokes the Google grant (ToS 4.2); Meta deletion callback implemented.
+* Privacy policy updated (section 6A) incl. the Google *Limited Use* statement.
+* Nothing in this feature rewards or sells followers/subscribers/views. Do not extend it into "sub4sub" style tasks for YouTube,
+  Facebook or Instagram: those are fake-engagement violations on every one of these platforms, and Telegram ToS 5.2(d)(ii) lists
+  "social growth manipulation" as prohibited.

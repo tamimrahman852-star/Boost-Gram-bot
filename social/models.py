@@ -1,0 +1,55 @@
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from database import Base, engine
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+class SocialAccount(Base):
+    """One account the user connected with OAuth. Tokens are stored encrypted (see crypto.py)."""
+    __tablename__ = "social_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "provider", "external_id", name="uq_social_user_provider_ext"),
+                      Index("ix_social_status_sync", "status", "last_sync_at"))
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(16))                      # youtube | facebook | instagram
+    external_id: Mapped[str] = mapped_column(String(64))                   # channel id / page id / instagram id
+    provider_user_id: Mapped[Optional[str]] = mapped_column(String(64), index=True)   # Meta user id (for the data-deletion callback)
+    name: Mapped[str] = mapped_column(String(255))
+    username: Mapped[Optional[str]] = mapped_column(String(128))
+    access_token_enc: Mapped[str] = mapped_column(Text)
+    refresh_token_enc: Mapped[Optional[str]] = mapped_column(Text)
+    token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    scopes: Mapped[Optional[str]] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(16), default="active")       # active | needs_reauth
+    last_error: Mapped[Optional[str]] = mapped_column(String(200))
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SocialSnapshot(Base):
+    """One row per account per day: the audience size and the 28-day reach/views the provider reported."""
+    __tablename__ = "social_snapshots"
+    __table_args__ = (UniqueConstraint("account_id", "day", name="uq_snapshot_account_day"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("social_accounts.id", ondelete="CASCADE"), index=True)
+    day: Mapped[str] = mapped_column(String(10))                            # YYYY-MM-DD (UTC)
+    followers: Mapped[int] = mapped_column(Integer, default=0)
+    views: Mapped[int] = mapped_column(Integer, default=0)                  # views / reach of the last 28 days
+    posts: Mapped[int] = mapped_column(Integer, default=0)
+    extra: Mapped[Optional[str]] = mapped_column(Text)                      # json: daily series + top content
+
+
+async def ensure_social_tables():
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda c: Base.metadata.create_all(
+            c, tables=[SocialAccount.__table__, SocialSnapshot.__table__], checkfirst=True))

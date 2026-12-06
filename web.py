@@ -7,6 +7,9 @@ fastapi_app = FastAPI(title="BoostGram")
 import api as _api  # noqa: E402  (Mini App REST API)
 _api.install(fastapi_app)
 
+import api_social as _api_social  # noqa: E402  (connected social accounts, read-only analytics)
+fastapi_app.include_router(_api_social.router)
+
 
 @fastapi_app.get("/", response_class=HTMLResponse)
 async def index():

@@ -71,6 +71,27 @@ const real = {
   adPreviewCampaign: (id) => req("POST", `/ads/preview/${id}`),
   adCampaign: (id, days) => req("GET", `/ads/campaigns/${id}` + qs({ days })),
   adCampaignAction: (id, action, body) => req("POST", `/ads/campaigns/${id}/${action}`, body),
+  // connected social accounts (read-only analytics)
+  socialAccounts: () => req("GET", "/social/accounts"),
+  socialConnect: (provider) => req("POST", "/social/connect", { provider }),
+  socialAnalytics: (id) => req("GET", `/social/accounts/${id}/analytics`),
+  socialRefresh: (id) => req("POST", `/social/accounts/${id}/refresh`),
+  socialDisconnect: (id) => req("POST", `/social/accounts/${id}/disconnect`),
 };
 
-export const api = demo ? mock.api : real;
+// Demo mode (outside Telegram): small in-browser stand-in so the screen can be designed without a backend.
+const demoSocial = (() => {
+  const day = (i) => new Date(Date.now() - (27 - i) * 864e5).toISOString().slice(0, 10);
+  const acc = { id: "demo-yt", provider: "youtube", name: "Demo Channel", username: "@demo", status: "active", followers: 1500, delta7: 28, last_sync: null };
+  return {
+    socialAccounts: async () => ({ enabled: true, max: 10, providers: [{ id: "youtube", label: "YouTube", enabled: true }, { id: "meta", label: "Facebook + Instagram", enabled: false }], items: [acc] }),
+    socialConnect: async () => ({ url: "https://example.com" }),
+    socialAnalytics: async () => ({ account: acc, followers: Array.from({ length: 28 }, (_, i) => ({ d: day(i), f: 1360 + i * 5 })), views28: 4200,
+      posts: 40, daily: Array.from({ length: 28 }, (_, i) => ({ d: day(i), v: 100 + (i % 7) * 25 })), top: [{ id: "v1", title: "My best video", value: 900, url: "https://youtu.be/v1" }],
+      insights: [{ k: "growth", d7: 28, d30: 140, pct7: 1.9 }, { k: "best_day", wd: 5 }, { k: "top_share", pct: 21 }] }),
+    socialRefresh: async () => ({ ok: true, ...(await demoSocial.socialAnalytics()) }),
+    socialDisconnect: async () => ({ ok: true }),
+  };
+})();
+
+export const api = demo ? Object.assign(mock.api, demoSocial) : real;
