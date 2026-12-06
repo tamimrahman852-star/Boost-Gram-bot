@@ -1,10 +1,15 @@
 // Ads marketplace: "Publish" (monetize my channels) and "Advertise" (run campaigns).
 import { h, icon, fmt, short, skeleton, sheet, toast, confetti, compressImage, ago, countUp } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, getLang } from "../i18n.js";
 import { api } from "../api.js";
 import { S, fail, patchUser } from "../state.js";
 import { haptic, openTelegramLink, openLink, mainButton, confirmDialog } from "../tg.js";
 
+const AT = { en: { quick: "Promote my channel or page", quick_sub: "Tap a button from a link you added. Clicks are tracked in Connected accounts.", quick_none: "Add your YouTube / Facebook / Instagram link in Profile → Connected accounts to get ready-made Subscribe and Follow buttons.",
+    b2: "Second button (optional)", b2_text: "Button 2 text", b2_link: "Button 2 link", quick_ok: "Button added", honest: "Buttons open the page; people choose to subscribe or follow on their own. Ads cannot reward actions." },
+  bn: { quick: "আমার চ্যানেল বা পেজ প্রমোট করুন", quick_sub: "যোগ করা লিংক থেকে একটি বাটন বেছে নিন। ক্লিক কানেক্টেড অ্যাকাউন্টে ট্র্যাক হবে।", quick_none: "রেডি Subscribe ও Follow বাটন পেতে প্রোফাইল → কানেক্টেড অ্যাকাউন্টে আপনার YouTube / Facebook / Instagram লিংক যোগ করুন।",
+    b2: "দ্বিতীয় বাটন (ঐচ্ছিক)", b2_text: "বাটন ২ এর লেখা", b2_link: "বাটন ২ এর লিংক", quick_ok: "বাটন যোগ হয়েছে", honest: "বাটন পেজ খোলে; সাবস্ক্রাইব বা ফলো করা মানুষের নিজের সিদ্ধান্ত। বিজ্ঞাপনে কোনো কাজের বিনিময়ে পুরস্কার দেওয়া যায় না।" } };
+const at = (k) => (AT[getLang()] || AT.en)[k] ?? AT.en[k];
 const money = (n) => fmt(n) + " GRAM";
 const pct = (n) => (Number(n) || 0).toFixed(2) + "%";
 const dash = (n, f = fmt) => (n == null ? "—" : f(n));
@@ -183,7 +188,7 @@ function settingsSheet(c, onSaved) {
 export async function create({ root, replace }) {
   const cfg = S.config.ads || {}, models = cfg.models || ["cpc"];
   const bounds = (m) => cfg[m] || { min: 1, default: 1, max: 1e9 };
-  const st = { title: "", text: "", button_text: "", button_url: "", pricing: models.includes("cpm") ? "cpm" : "cpc", bid: 0, budget: 500000, posts_per_day: 6, days: 7, min_members: 0, blob: null, kind: null, preview: null, busy: false, est: null };
+  const st = { title: "", text: "", button_text: "", button_url: "", button2_text: "", button2_url: "", links: [], pricing: models.includes("cpm") ? "cpm" : "cpc", bid: 0, budget: 500000, posts_per_day: 6, days: 7, min_members: 0, blob: null, kind: null, preview: null, busy: false, est: null };
   st.bid = bounds(st.pricing).default;
   root.append(h("div", { class: "pagehead" }, h("div", { class: "h1" }, t("ads.new_campaign"))));
   const wrap = h("div", { class: "col gap-lg" }); root.append(wrap);
@@ -203,13 +208,13 @@ export async function create({ root, replace }) {
         row(t("ads.est_publishers", { n: 100 - com }), money(e.publisher_share)), row(t("ads.est_fee", { n: com }), money(e.platform_fee))) : h("div", { class: "callout warn" }, icon("info", 16), h("div", null, t("ads.est_none"))),
       h("div", { class: "tiny muted", style: { marginTop: "8px" } }, t("ads.escrow_note")));
   };
-  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * (st.pricing === "cpm" ? 1 : 3)) && st.budget <= S.user.balance; };
+  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && (!st.button2_text.trim() === !st.button2_url.trim()) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * (st.pricing === "cpm" ? 1 : 3)) && st.budget <= S.user.balance; };
   const sync = () => mainButton.set({ text: t("ads.launch") + " · " + short(st.budget), disabled: !valid() || st.busy, loading: st.busy, onClick: submit });
   const field = (label, el, hint) => h("div", { class: "field" }, h("label", null, label), el, hint && h("div", { class: "hint" }, hint));
   const nin = (key) => h("input", { class: "input num", inputmode: "numeric", value: st[key], oninput: (e) => { st[key] = parseInt(e.target.value.replace(/\D/g, "")) || 0; refreshEst(); sync(); } });
   const media = () => st.preview ? (st.kind === "video" ? h("video", { src: st.preview, muted: true, loop: true, autoplay: true, playsinline: true, style: { width: "100%", borderRadius: "12px", margin: "6px 0", maxHeight: "260px", background: "#000" } }) : h("img", { src: st.preview, alt: "", style: { width: "100%", borderRadius: "12px", margin: "6px 0" } })) : null;
   const preview = h("div", { class: "card flat", style: { whiteSpace: "pre-wrap" } });
-  const upPrev = () => preview.replaceChildren(h("div", { class: "tiny muted" }, t("ads.preview")), media(), h("div", null, st.text || "…"), h("div", { class: "btn sm sec", style: { marginTop: "8px", pointerEvents: "none" } }, st.button_text || "…"), h("div", { class: "tiny muted", style: { marginTop: "6px" } }, "📣 " + t("ads.sponsored") + " · @" + S.config.bot_username));
+  const upPrev = () => preview.replaceChildren(h("div", { class: "tiny muted" }, t("ads.preview")), media(), h("div", null, st.text || "…"), h("div", { class: "btn sm sec", style: { marginTop: "8px", pointerEvents: "none" } }, st.button_text || "…"), st.button2_text.trim() && h("div", { class: "btn sm sec", style: { marginTop: "6px", pointerEvents: "none" } }, st.button2_text), h("div", { class: "tiny muted", style: { marginTop: "6px" } }, "📣 " + t("ads.sponsored") + " · @" + S.config.bot_username));
   const drop = () => h("label", { class: "drop" + (st.preview ? " has" : "") }, st.preview ? (st.kind === "video" ? icon("check", 26) : h("img", { src: st.preview, alt: "" })) : [icon("image", 26), h("div", { class: "h3", style: { marginTop: "6px" } }, t("ads.media")), h("div", { class: "small" }, t("ads.media_hint", { n: cfg.video_mb || 10 }))],
     st.preview && st.kind === "video" && h("div", { class: "small" }, t("ads.media")),
     h("input", { type: "file", accept: "image/*,video/mp4,video/quicktime", class: "hide", onchange: async (e) => {
@@ -224,19 +229,36 @@ export async function create({ root, replace }) {
     } }));
   const model = () => h("div", { class: "col" }, models.map((m) => h("button", { class: "lang" + (st.pricing === m ? " on" : ""), onclick: () => { if (st.pricing === m) return; st.pricing = m; st.bid = bounds(m).default; haptic.select(); draw(); refreshEst(); } },
     h("span", { style: { textAlign: "start" } }, h("b", null, t("ads." + m + "_name")), h("div", { class: "small muted" }, t("ads." + m + "_sub"))))));
+  const pick = (b) => {
+    haptic.select();
+    if (!st.button_url.trim() || st.button_url === b.url) { st.button_text = b.text; st.button_url = b.url; }
+    else { st.button2_text = b.text; st.button2_url = b.url; }
+    toast(at("quick_ok"), "ok"); draw();
+  };
+  const quickBox = () => h("div", { class: "card flat col" },
+    h("div", { class: "h3" }, "🚀 " + at("quick")),
+    st.links.length ? [h("div", { class: "small muted" }, at("quick_sub")),
+      ...st.links.map((l) => h("div", { class: "col", style: { gap: "6px", marginTop: "6px" } }, h("div", { class: "small ellipsis" }, l.name),
+        h("div", { class: "row", style: { gap: "6px", flexWrap: "wrap" } }, ...(l.ad_buttons || []).map((b) => h("button", { class: "btn sm sec", onclick: () => pick(b) }, b.text)))))]
+      : h("div", { class: "small muted" }, at("quick_none")),
+    h("div", { class: "tiny muted" }, at("honest")));
   function draw() {
     const b = bounds(st.pricing);
     wrap.replaceChildren(
+      quickBox(),
       field(t("ads.c_title"), h("input", { class: "input", value: st.title, maxlength: 120, oninput: (e) => { st.title = e.target.value; sync(); } }), t("ads.c_title_hint")),
       field(t("ads.c_text"), h("textarea", { class: "input", rows: 5, maxlength: 900, value: st.text, oninput: (e) => { st.text = e.target.value; upPrev(); sync(); } }), t("ads.c_text_hint")),
       drop(),
       h("div", { class: "grid2" }, field(t("ads.c_btn"), h("input", { class: "input", value: st.button_text, maxlength: 32, placeholder: t("ads.c_btn_ph"), oninput: (e) => { st.button_text = e.target.value; upPrev(); sync(); } })),
         field(t("ads.c_link"), h("input", { class: "input", value: st.button_url, placeholder: "https://t.me/…", autocapitalize: "none", oninput: (e) => { st.button_url = e.target.value; sync(); } }))),
-      !cfg.external_links && h("div", { class: "tiny muted" }, t("ads.tme_only")),
+      h("div", { class: "small muted" }, at("b2")),
+      h("div", { class: "grid2" }, field(at("b2_text"), h("input", { class: "input", value: st.button2_text, maxlength: 32, oninput: (e) => { st.button2_text = e.target.value; upPrev(); sync(); } })),
+        field(at("b2_link"), h("input", { class: "input", value: st.button2_url, placeholder: "https://…", autocapitalize: "none", oninput: (e) => { st.button2_url = e.target.value; sync(); } }))),
+      !cfg.external_links && !cfg.social_links && h("div", { class: "tiny muted" }, t("ads.tme_only")),
       preview,
       h("button", { class: "btn sec", disabled: !(st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim())), onclick: async (e) => {
         const b = e.currentTarget; b.disabled = true;
-        try { await api.adPreview({ text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), blob: st.blob }); haptic.ok(); toast(t("ads.preview_sent"), "ok"); }
+        try { await api.adPreview({ text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), button2_text: st.button2_text.trim(), button2_url: st.button2_url.trim(), blob: st.blob }); haptic.ok(); toast(t("ads.preview_sent"), "ok"); }
         catch (er) { fail(er); } b.disabled = false; } }, icon("eye", 18), t("ads.preview_btn")),
       h("div", { class: "h3" }, t("ads.model")), models.length > 1 ? model() : h("div", { class: "callout" }, icon("info", 16), h("div", null, t("ads.cpc_sub"))),
       field(t(st.pricing === "cpm" ? "ads.bid_cpm" : "ads.bid_cpc"), h("div", { class: "input-wrap" }, nin("bid"), h("span", { class: "suffix" }, "GRAM")), t("ads.bid_hint", { a: fmt(b.min), b: fmt(b.max) })),
@@ -252,12 +274,13 @@ export async function create({ root, replace }) {
   async function submit() {
     if (!valid() || st.busy) return; st.busy = true; sync();
     try {
-      const r = await api.adCreateCampaign({ title: st.title.trim(), text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), pricing: st.pricing, bid: st.bid, budget: st.budget, posts_per_day: st.posts_per_day, days: st.days, min_members: st.min_members, blob: st.blob });
+      const r = await api.adCreateCampaign({ title: st.title.trim(), text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), button2_text: st.button2_text.trim(), button2_url: st.button2_url.trim(), pricing: st.pricing, bid: st.bid, budget: st.budget, posts_per_day: st.posts_per_day, days: st.days, min_members: st.min_members, blob: st.blob });
       patchUser({ balance: r.balance }); confetti(50); haptic.ok(); mainButton.hide();
       wrap.replaceChildren(h("div", { class: "card center", style: { padding: "30px 18px" } }, h("div", { style: { fontSize: "56px" } }, "⏳"), h("div", { class: "h2" }, t("ads.submitted")), h("div", { class: "muted", style: { margin: "6px 0 14px" } }, t("ads.submitted_sub")), h("button", { class: "btn", onclick: () => replace("adcampaign", { id: r.campaign.id }) }, t("common.continue"))));
     } catch (e) { fail(e); st.busy = false; sync(); }
   }
   draw(); refreshEst();
+  api.socialLinks().then((r) => { st.links = r.items || []; draw(); }).catch(() => {});
   return () => { clearTimeout(timer); mainButton.hide(); };
 }
 

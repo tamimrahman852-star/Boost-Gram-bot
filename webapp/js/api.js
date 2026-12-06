@@ -89,7 +89,7 @@ const real = {
 const demoSocial = (() => {
   const day = (i) => new Date(Date.now() - (27 - i) * 864e5).toISOString().slice(0, 10);
   const acc = { id: "demo-yt", provider: "youtube", name: "Demo Channel", username: "@demo", status: "active", followers: 1500, delta7: 28, last_sync: null };
-  const lnk = { id: "demo-l", provider: "youtube", name: "Demo Channel", username: "@demo", url: "https://www.youtube.com/@demo", tracked_url: "https://example.com/go/abc123", has_stats: true, clicks: 410, followers: 884, gained: 84, added: day(10) };
+  const lnk = { id: "demo-l", provider: "youtube", name: "Demo Channel", username: "@demo", url: "https://www.youtube.com/@demo", tracked_url: "https://example.com/go/abc123", has_stats: true, ad_buttons: [{ goal: "subscribe", text: "🔔 Subscribe", url: "https://example.com/go/abc123?s=ad&g=sub" }, { goal: "visit", text: "▶️ Watch videos", url: "https://example.com/go/abc123?s=ad" }], clicks: 410, followers: 884, gained: 84, added: day(10) };
   return {
     socialAccounts: async () => ({ enabled: true, links_enabled: true, yt_stats: true, max: 10, providers: [{ id: "youtube", label: "YouTube", enabled: true }, { id: "meta", label: "Facebook + Instagram", enabled: false }], items: [acc] }),
     socialConnect: async () => ({ url: "https://example.com" }),

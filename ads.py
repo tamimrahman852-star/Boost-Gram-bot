@@ -69,11 +69,14 @@ def next_slot(ch: AdChannel, now: datetime) -> Optional[datetime]:
 
 
 async def send_preview(bot: Bot, chat_id: int, text: str, button_text: str, button_url: str,
-                       file_id: Optional[str], media_type: Optional[str]) -> None:
+                       file_id: Optional[str], media_type: Optional[str], button2: Optional[tuple] = None) -> None:
     """Show an advertiser exactly how the ad will look in a channel (sent to his own chat; the buttons are not tracked)."""
     cap = f"{esc(text)}\n\n<i>📣 Sponsored · via @{esc(BOT_USERNAME)}</i>"
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=button_text[:40], url=button_url)],
-                                               [InlineKeyboardButton(text=f"🤖 @{BOT_USERNAME}", url=f"https://t.me/{BOT_USERNAME}")]])
+    rows = [[InlineKeyboardButton(text=button_text[:40], url=button_url)]]
+    if button2 and button2[0] and button2[1]:
+        rows.append([InlineKeyboardButton(text=button2[0][:40], url=button2[1])])
+    rows.append([InlineKeyboardButton(text=f"🤖 @{BOT_USERNAME}", url=f"https://t.me/{BOT_USERNAME}")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
     head = "👁 <b>Ad preview</b> — this is how your ad will look in a channel:\n\n"
     if file_id and len(cap) + len(head) <= 1024:
         send = {"video": bot.send_video, "animation": bot.send_animation}.get(media_type, bot.send_photo)
@@ -173,10 +176,11 @@ def post_html(c: AdCampaign) -> str:
 
 
 def post_kb(c: AdCampaign, pid: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=c.button_text[:40], url=tracker_url(pid))],
-        [InlineKeyboardButton(text=f"🤖 @{BOT_USERNAME}", url=f"https://t.me/{BOT_USERNAME}?start=ad_{pid[:32]}")],
-    ])
+    rows = [[InlineKeyboardButton(text=c.button_text[:40], url=tracker_url(pid))]]
+    if c.button2_text and c.button2_url:                       # second button: same tracker, ?b=2 picks its destination
+        rows.append([InlineKeyboardButton(text=c.button2_text[:40], url=tracker_url(pid) + "?b=2")])
+    rows.append([InlineKeyboardButton(text=f"🤖 @{BOT_USERNAME}", url=f"https://t.me/{BOT_USERNAME}?start=ad_{pid[:32]}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 _VIEWS_RE = re.compile(r'tgme_widget_message_views">\s*([\d.,]+)\s*([KkMm]?)\s*<')
@@ -602,3 +606,18 @@ async def migrate_ads_v2() -> None:
                 AdCampaign.status.in_(("active", "paused", "pending_review")), AdCampaign.bid <= 0))).scalars().all():
             await close_campaign(s, c, "stopped", "Ad budget refund (pricing model changed to CPM/CPC)")
         await s.commit()
+
+
+async def migrate_ads_buttons() -> None:
+    """Add the optional second-button columns to an existing ad_campaigns table. Safe to run on every start."""
+    from sqlalchemy import text as _t
+    from database import engine
+    async with engine.begin() as conn:
+        for col, typ in (("button2_text", "VARCHAR(40)"), ("button2_url", "VARCHAR(512)")):
+            try:
+                if engine.dialect.name == "postgresql":
+                    await conn.execute(_t(f"ALTER TABLE ad_campaigns ADD COLUMN IF NOT EXISTS {col} {typ}"))
+                else:
+                    await conn.execute(_t(f"ALTER TABLE ad_campaigns ADD COLUMN {col} {typ}"))
+            except Exception:
+                pass                                           # column already there

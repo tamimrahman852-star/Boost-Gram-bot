@@ -103,6 +103,8 @@ class AdRules:
     SLOT_GRACE_MIN = 15                                              # a posting time missed by more than this is skipped
     # Only t.me links by default (keeps scams/phishing out of publishers' channels)
     ALLOW_EXTERNAL_LINKS = os.getenv("AD_ALLOW_EXTERNAL_LINKS", "0") == "1"
+    # Ads may also point to YouTube / Facebook / Instagram / TikTok / X pages (a fixed allow-list, admin review still applies)
+    ALLOW_SOCIAL_LINKS = os.getenv("AD_ALLOW_SOCIAL_LINKS", "1") == "1"
     # Read the public view counter of OUR OWN ad posts through Telegram's official post-widget (t.me/<chan>/<id>?embed=1).
     # CPM needs views, so CPM campaigns are only offered while this is on.
     VIEW_SYNC = (not STRICT_MODE) and os.getenv("AD_VIEW_SYNC", "1") == "1"

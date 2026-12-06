@@ -35,7 +35,7 @@ from handlers.proofs import router as proofs_router
 from handlers.retention import router as retention_router
 from handlers.broadcast import router as broadcast_router
 from handlers.ads import router as ads_router
-from ads import ads_worker, migrate_ads_v2
+from ads import ads_worker, migrate_ads_buttons, migrate_ads_v2
 from ton import ton_worker
 from social import settings as social_settings
 from social.models import ensure_social_tables
@@ -107,6 +107,10 @@ async def main():
         await ensure_social_tables()
     except Exception as e:
         logger.warning(f"social tables skipped: {e}")
+    try:
+        await migrate_ads_buttons()
+    except Exception as e:
+        logger.warning(f"ads button columns skipped: {e}")
     try:
         await migrate_ads_v2()
     except Exception as e:

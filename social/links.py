@@ -227,8 +227,26 @@ async def record_click(code: str, src: str, first_today: bool) -> Optional[str]:
 
 
 # ------------------------------------------------------------------------------------------------ analytics
+def ad_buttons(l: SocialLink) -> list:
+    """Ready-made ad buttons for this link. Every one goes through the tracked address, so each ad click shows up in the
+    link's analytics under the source "ad" and the growth since the ad started can be compared with the clicks it brought."""
+    base = tracked_url(l.code)
+    is_chan = l.provider == "youtube" and "/channel/" in (l.url or "")
+    if l.provider == "youtube":
+        out = [{"goal": "watch", "text": "▶️ Watch now", "url": f"{base}?s=ad"}] if not is_chan else [
+            {"goal": "subscribe", "text": "🔔 Subscribe", "url": f"{base}?s=ad&g=sub"},
+            {"goal": "visit", "text": "▶️ Watch videos", "url": f"{base}?s=ad"}]
+    elif l.provider == "facebook":
+        out = [{"goal": "follow", "text": "👍 Follow page", "url": f"{base}?s=ad"}]
+    elif l.provider == "instagram":
+        out = [{"goal": "follow", "text": "📸 Follow", "url": f"{base}?s=ad"}]
+    else:
+        out = [{"goal": "visit", "text": "🔗 Open", "url": f"{base}?s=ad"}]
+    return out
+
+
 def _tag(l: SocialLink) -> dict:
-    return {"id": l.id, "provider": l.provider, "name": l.name, "username": l.username, "url": l.url,
+    return {"ad_buttons": ad_buttons(l), "id": l.id, "provider": l.provider, "name": l.name, "username": l.username, "url": l.url,
             "tracked_url": tracked_url(l.code), "has_stats": bool(l.has_stats), "clicks": l.clicks_total,
             "added": l.created_at.date().isoformat() if l.created_at else None}
 

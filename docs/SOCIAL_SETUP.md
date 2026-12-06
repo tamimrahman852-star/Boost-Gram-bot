@@ -50,6 +50,20 @@ Google or Meta approval.
 * Link previews and crawlers are redirected but not counted.
 * Everything above stays unchanged when you later finish Google / Meta verification: OAuth accounts and links live side by side.
 
+## Ads for channels and pages (works with link mode)
+Advertisers can now promote a YouTube channel / video, a Facebook page, an Instagram profile, TikTok or X page through the existing
+ad marketplace (ads are posted in publishers' Telegram channels, billed per 1,000 views or per click).
+
+* `AD_ALLOW_SOCIAL_LINKS` (default `1`): ad buttons may point to youtube/facebook/instagram/tiktok/x/t.me and to the bot's own
+  `/go/<code>` tracked links. Any other host is still refused (`AD_ALLOW_EXTERNAL_LINKS` stays `0`). Admin review still applies.
+* **Ready-made buttons:** in *New campaign* the form lists the advertiser's added links with one-tap buttons (🔔 Subscribe,
+  ▶️ Watch, 👍 Follow, 🔗 Open). Subscribe uses YouTube's official `sub_confirmation=1` prompt.
+* **Two buttons per ad** (e.g. Subscribe + Watch videos). Clicks on either are counted and billed as ad clicks.
+* **Attribution:** preset buttons go through `/go/<code>?s=ad`, so the link's analytics show clicks from the ad (source "ad") next to
+  subscriber growth since the link was added.
+* Ads never reward viewers for subscribing or following. Do not add such rewards (YouTube/Meta/Telegram fake-engagement rules).
+* Existing databases get the two new columns (`button2_text`, `button2_url`) automatically on start (`migrate_ads_buttons`).
+
 ## What the API cannot do (and the app does not pretend to)
 * Watch history, "who watched which video" and who follows whom are **not** available from YouTube/Facebook/Instagram APIs. The app
   shows the owner's own aggregated numbers only.

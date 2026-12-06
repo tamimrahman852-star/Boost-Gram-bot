@@ -17,7 +17,7 @@ from ads import (
     OPEN_STATUSES, allowed_pricing, bid_bounds, clean_slots, close_campaign, eligible, next_slot, parse_slots, post_html, remaining,
     self_ad_ok, send_preview, split_spend, _aware,
 )
-from config import BOT_USERNAME, AdRules, logger
+from config import BOT_USERNAME, PUBLIC_URL, AdRules, logger
 from database import (
     AdCampaign, AdChannel, AdPlacement, Transaction, TransactionType, User, redis_client,
 )
@@ -106,7 +106,7 @@ def _campaign_dto(c: AdCampaign, rows) -> dict:
     st = _stats(rows)
     return {
         "id": c.id, "title": c.title, "text": c.text, "has_image": bool(c.media_file_id), "media_type": c.media_type if c.media_file_id else None,
-        "button_text": c.button_text, "button_url": c.button_url, "status": c.status, "reject_reason": c.reject_reason,
+        "button_text": c.button_text, "button_url": c.button_url, "button2_text": c.button2_text, "button2_url": c.button2_url, "status": c.status, "reject_reason": c.reject_reason,
         "pricing": c.pricing, "bid": num(c.bid),
         "budget": num(c.budget), "spent": num(c.spent), "refunded": num(c.refunded), "remaining": num(remaining(c)),
         "posts_per_day": c.posts_per_day, "min_members": c.min_members,
@@ -131,7 +131,7 @@ def _rules() -> dict:
     return {
         "commission": float(AdRules.COMMISSION), "min_members": AdRules.MIN_MEMBERS, "lifetimes": list(AdRules.LIFETIMES),
         "default_lifetime": AdRules.DEFAULT_LIFETIME, "max_channels": AdRules.MAX_CHANNELS_PER_USER, "min_budget": num(AdRules.MIN_BUDGET),
-        "max_strikes": AdRules.MAX_STRIKES, "external_links": AdRules.ALLOW_EXTERNAL_LINKS, "view_sync": AdRules.VIEW_SYNC,
+        "max_strikes": AdRules.MAX_STRIKES, "external_links": AdRules.ALLOW_EXTERNAL_LINKS, "social_links": AdRules.ALLOW_SOCIAL_LINKS, "view_sync": AdRules.VIEW_SYNC,
         "models": allowed_pricing(), "cpm": bid_bounds("cpm"), "cpc": bid_bounds("cpc"),
         "max_slots": AdRules.MAX_SLOTS, "slot_gap": AdRules.MIN_SLOT_GAP_MIN, "slot_grace": AdRules.SLOT_GRACE_MIN,
         "video_mb": AdRules.VIDEO_MAX_BYTES // (1024 * 1024), "image_mb": AdRules.IMAGE_MAX_BYTES // (1024 * 1024),
@@ -326,9 +326,50 @@ def _clean_link(ctx: Ctx, url: str) -> str:
     if len(url) > 400 or not re.match(r"^https?://", url, re.I):
         raise ctx.err("bad_link", "❌ সঠিক লিংক দিন (https://...)।", "❌ Enter a valid link starting with https://")
     host = re.sub(r"^https?://", "", url, flags=re.I).split("/")[0].lower()
-    if not AdRules.ALLOW_EXTERNAL_LINKS and host not in ("t.me", "telegram.me", "www.t.me"):
-        raise ctx.err("bad_link", "❌ আপাতত শুধু t.me লিংক চলবে।", "❌ Only t.me links are accepted for ads.")
+    if not AdRules.ALLOW_EXTERNAL_LINKS and host not in ("t.me", "telegram.me", "www.t.me") and not _social_ok(url):
+        raise ctx.err("bad_link", "❌ শুধু t.me, YouTube, Facebook, Instagram, TikTok ও X লিংক চলবে।",
+                      "❌ Only t.me, YouTube, Facebook, Instagram, TikTok and X links are accepted for ads.")
     return url
+
+
+def _social_ok(url: str) -> bool:
+    """True for allow-listed social hosts and for our own tracked /go/<code> links."""
+    if not AdRules.ALLOW_SOCIAL_LINKS:
+        return False
+    from urllib.parse import urlparse
+    from social import settings as SS
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    if u.username or u.password or not host:
+        return False
+    own = (urlparse(PUBLIC_URL).hostname or "").lower()
+    if host == own:
+        return u.path.startswith("/go/")
+    host = host.removeprefix("www.").removeprefix("m.")
+    return any(host == h or host.endswith("." + h) for h in SS.LINK_HOSTS)
+
+
+async def _check_own_go(ctx: Ctx, url: str) -> None:
+    """A /go/<code> link in an ad must belong to the advertiser (no promoting or skewing someone else's tracked link)."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    if (u.hostname or "").lower() == (urlparse(PUBLIC_URL).hostname or "").lower() and u.path.startswith("/go/"):
+        from social.models import SocialLink
+        code = u.path[4:].strip("/")
+        ok = (await ctx.session.execute(select(SocialLink.id).where(SocialLink.code == code, SocialLink.user_id == ctx.uid))).first()
+        if not ok:
+            raise ctx.err("bad_link", "❌ এই লিংকটি আপনার নয়।", "❌ That tracked link is not yours.")
+
+
+async def _second_button(ctx: Ctx, text: str, url: str):
+    text, url = (text or "").strip(), (url or "").strip()
+    if not text and not url:
+        return None, None
+    if not 2 <= len(text) <= 32 or not url:
+        raise ctx.err("invalid", "❌ দ্বিতীয় বাটনের লেখা ও লিংক দুটোই দিন।", "❌ Give the second button both a label and a link.")
+    url = _clean_link(ctx, url)
+    await _check_own_go(ctx, url)
+    return text, url
 
 
 async def _upload_media(ctx: Ctx, data: bytes) -> tuple:
@@ -399,6 +440,7 @@ async def ads_list(ctx: Ctx = Depends(auth)):
 
 @router.post("/ads/campaigns")
 async def ads_create(title: str = Form(...), text: str = Form(...), button_text: str = Form(...), button_url: str = Form(...),
+                     button2_text: str = Form(""), button2_url: str = Form(""),
                      pricing: str = Form("cpm"), bid: str = Form(...), budget: str = Form(...), posts_per_day: int = Form(6),
                      days: int = Form(7), min_members: int = Form(0), start_in_hours: int = Form(0),
                      media: Optional[UploadFile] = File(None), ctx: Ctx = Depends(auth)):
@@ -406,6 +448,8 @@ async def ads_create(title: str = Form(...), text: str = Form(...), button_text:
     if not 10 <= len(text) <= 900 or not 2 <= len(title) <= 120 or not 2 <= len(button_text) <= 32:
         raise ctx.err("invalid", "❌ লেখা ছোট বা বড়।", "❌ Check the length of your title, text (10–900 characters) and button.")
     url = _clean_link(ctx, button_url)
+    await _check_own_go(ctx, url)
+    b2_text, b2_url = await _second_button(ctx, button2_text, button2_url)
     try:
         bud, bidd = Decimal(budget), Decimal(bid)
         if not bud.is_finite() or bud != bud.to_integral_value():
@@ -440,7 +484,7 @@ async def ads_create(title: str = Form(...), text: str = Form(...), button_text:
         start = datetime.now(timezone.utc) + timedelta(hours=start_in_hours)
         is_admin = ctx.uid in __import__("config").ADMIN_IDS
         c = AdCampaign(advertiser_id=ctx.uid, title=title, text=text, media_file_id=file_id, media_type=media_type, button_text=button_text,
-                       button_url=url, status="active" if is_admin else "pending_review", budget=bud, pricing=pricing, bid=bidd,
+                       button_url=url, button2_text=b2_text, button2_url=b2_url, status="active" if is_admin else "pending_review", budget=bud, pricing=pricing, bid=bidd,
                        posts_per_day=posts_per_day, min_members=min_members, start_at=start, end_at=start + timedelta(days=days))
         ctx.session.add(c)
         await ctx.session.flush()
@@ -531,9 +575,9 @@ async def _preview_guard(ctx: Ctx):
         raise ctx.err("cooldown", "⏳ একটু অপেক্ষা করুন।", "⏳ One moment please.", 429)
 
 
-async def _send_preview(ctx: Ctx, text: str, button_text: str, button_url: str, file_id, media_type) -> dict:
+async def _send_preview(ctx: Ctx, text: str, button_text: str, button_url: str, file_id, media_type, button2=None) -> dict:
     try:
-        await send_preview(get_bot(), ctx.uid, text, button_text, button_url, file_id, media_type)
+        await send_preview(get_bot(), ctx.uid, text, button_text, button_url, file_id, media_type, button2)
     except TelegramForbiddenError:
         raise ctx.err("not_bot", "আগে বটে /start দিন।", "Open the bot chat and press /start first.")
     except (TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter) as e:
@@ -544,20 +588,22 @@ async def _send_preview(ctx: Ctx, text: str, button_text: str, button_url: str, 
 
 @router.post("/ads/preview")
 async def ads_preview(text: str = Form(...), button_text: str = Form(...), button_url: str = Form(...),
-                      media: Optional[UploadFile] = File(None), ctx: Ctx = Depends(auth)):
+                      button2_text: str = Form(""), button2_url: str = Form(""), media: Optional[UploadFile] = File(None), ctx: Ctx = Depends(auth)):
     text, button_text = text.strip(), button_text.strip()
     if not 10 <= len(text) <= 900 or not 2 <= len(button_text) <= 32:
         raise ctx.err("invalid", "❌ লেখা ছোট বা বড়।", "❌ Check the length of your text (10–900 characters) and button.")
     url = _clean_link(ctx, button_url)
+    await _check_own_go(ctx, url)
+    b2_text, b2_url = await _second_button(ctx, button2_text, button2_url)
     await _preview_guard(ctx)
     file_id = media_type = None
     if media is not None and media.filename:
         file_id, media_type = await _upload_media(ctx, await media.read(AdRules.VIDEO_MAX_BYTES + 1))
-    return await _send_preview(ctx, text, button_text, url, file_id, media_type)
+    return await _send_preview(ctx, text, button_text, url, file_id, media_type, (b2_text, b2_url))
 
 
 @router.post("/ads/preview/{cid}")
 async def ads_campaign_preview(cid: str, ctx: Ctx = Depends(auth)):
     c = await _own_campaign(ctx, cid)
     await _preview_guard(ctx)
-    return await _send_preview(ctx, c.text, c.button_text, c.button_url, c.media_file_id, c.media_type)
+    return await _send_preview(ctx, c.text, c.button_text, c.button_url, c.media_file_id, c.media_type, (c.button2_text, c.button2_url))

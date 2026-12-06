@@ -59,17 +59,19 @@ _BOT_UA = ("bot", "crawler", "spider", "preview", "facebookexternalhit", "slurp"
 
 
 @fastapi_app.get("/r/{pid}")
-async def ad_click(pid: str, request: Request):
+async def ad_click(pid: str, request: Request, b: str = ""):
     """Every ad button points here: count one click per visitor per day, then redirect to the advertiser."""
     fallback = f"https://t.me/{BOT_USERNAME}"
     if len(pid) != 36:
         return RedirectResponse(fallback, status_code=302)
     async with AsyncSessionLocal() as s:
-        row = (await s.execute(select(AdPlacement.status, AdCampaign.button_url).join(
+        row = (await s.execute(select(AdPlacement.status, AdCampaign.button_url, AdCampaign.button2_url).join(
             AdCampaign, AdCampaign.id == AdPlacement.campaign_id).where(AdPlacement.id == pid))).first()
         if not row:
             return RedirectResponse(fallback, status_code=302)
-        status, url = row
+        status, url, url2 = row
+        if b == "2" and url2:
+            url = url2
         ua = request.headers.get("user-agent", "")
         ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[0].strip()
         if status == "posted" and not any(x in ua.lower() for x in _BOT_UA):
@@ -81,7 +83,7 @@ async def ad_click(pid: str, request: Request):
 
 
 @fastapi_app.get("/go/{code}")
-async def link_go(code: str, request: Request, s: str = ""):
+async def link_go(code: str, request: Request, s: str = "", g: str = ""):
     """Tracked link of an added channel / page: count one visit (unique per visitor per day) and redirect."""
     fallback = f"https://t.me/{BOT_USERNAME}"
     if not (4 <= len(code) <= 12) or not code.isalnum():
@@ -98,6 +100,8 @@ async def link_go(code: str, request: Request, s: str = ""):
     first = bool(await redis_client.set(f"lnk:{code}:{who}", "1", nx=True, ex=86400))
     from social import links as _links
     url = await _links.record_click(code, s, first)
+    if url and g == "sub" and "youtube.com/channel/" in url:       # YouTube's own "confirm subscribe" prompt (official parameter)
+        url += ("&" if "?" in url else "?") + "sub_confirmation=1"
     r = RedirectResponse(url or fallback, status_code=302)
     r.headers["Referrer-Policy"] = "no-referrer"
     return r

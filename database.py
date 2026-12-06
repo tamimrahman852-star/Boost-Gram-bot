@@ -605,6 +605,8 @@ class AdCampaign(Base):
     bid: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))  # GRAM per 1,000 views or per click (gross, fee included)
     button_text: Mapped[str] = mapped_column(String(40))
     button_url: Mapped[str] = mapped_column(String(512))
+    button2_text: Mapped[Optional[str]] = mapped_column(String(40))            # optional second button (e.g. "Watch" next to "Subscribe")
+    button2_url: Mapped[Optional[str]] = mapped_column(String(512))
     # pending_review / active / paused / stopped / finished / exhausted / rejected
     status: Mapped[str] = mapped_column(String(16), default="pending_review")
     budget: Mapped[Decimal] = mapped_column(Numeric(18, 4))                     # escrow taken from the balance
