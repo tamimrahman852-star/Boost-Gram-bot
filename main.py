@@ -39,7 +39,7 @@ from ads import ads_worker, migrate_ads_v2
 from ton import ton_worker
 from social import settings as social_settings
 from social.models import ensure_social_tables
-from social.worker import social_worker
+from social.worker import links_worker, social_worker
 
 
 class DBSessionMiddleware(BaseMiddleware):
@@ -164,6 +164,8 @@ async def main():
     worker_task = asyncio.create_task(retention_worker(bot))  # noqa: F841 (keep reference)
     ton_task = asyncio.create_task(ton_worker(bot))  # noqa: F841 (TON deposits)
     ads_task = asyncio.create_task(ads_worker(bot))  # noqa: F841 (channel-monetization scheduler)
+    if social_settings.LINKS_ENABLED:
+        links_task = asyncio.create_task(links_worker())  # noqa: F841 (daily public numbers of added links)
     if social_settings.SOCIAL_ENABLED:
         social_task = asyncio.create_task(social_worker())  # noqa: F841 (daily audience snapshots of connected accounts)
 

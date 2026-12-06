@@ -12,8 +12,8 @@ from sqlalchemy import select
 from api import ApiError, Ctx, auth
 from config import BOT_USERNAME, PUBLIC_URL, logger
 from database import AsyncSessionLocal, redis_client
-from social import providers, service, settings as S
-from social.models import SocialAccount
+from social import links, providers, service, settings as S
+from social.models import SocialAccount, SocialLink
 
 router = APIRouter(prefix="/api/social")
 
@@ -31,9 +31,68 @@ async def _own(ctx: Ctx, aid: str) -> SocialAccount:
 async def accounts(ctx: Ctx = Depends(auth)):
     rows = (await ctx.session.execute(select(SocialAccount).where(SocialAccount.user_id == ctx.uid)
                                       .order_by(SocialAccount.created_at))).scalars().all() if S.SOCIAL_ENABLED else []
-    return {"enabled": S.SOCIAL_ENABLED, "max": S.MAX_ACCOUNTS_PER_USER,
+    return {"enabled": S.SOCIAL_ENABLED, "links_enabled": S.LINKS_ENABLED, "yt_stats": bool(S.YOUTUBE_API_KEY), "max": S.MAX_ACCOUNTS_PER_USER,
             "providers": [{"id": p, "label": PROVIDER_LABELS[p], "enabled": S.provider_enabled(p)} for p in S.PROVIDERS],
             "items": [await service.summary(ctx.session, a) for a in rows]}
+
+
+# ------------------------------------------------------------------------------------------------ link mode (paste a public link)
+async def _own_link(ctx: Ctx, lid: str) -> SocialLink:
+    l = (await ctx.session.execute(select(SocialLink).where(SocialLink.id == lid, SocialLink.user_id == ctx.uid))).scalar_one_or_none()
+    if not l:
+        raise ctx.err("not_found", "পাওয়া যায়নি।", "Not found", 404)
+    return l
+
+
+def _links_on(ctx: Ctx):
+    if not S.LINKS_ENABLED:
+        raise ctx.err("disabled", "❌ এই সুবিধা এখনো চালু হয়নি।", "❌ This feature is not available yet.", 403)
+
+
+@router.get("/links")
+async def links_list(ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    rows = (await ctx.session.execute(select(SocialLink).where(SocialLink.user_id == ctx.uid).order_by(SocialLink.created_at.desc()))).scalars().all()
+    return {"max": S.MAX_LINKS_PER_USER, "items": [await links.summary(ctx.session, l) for l in rows]}
+
+
+@router.post("/links")
+async def links_add(body: dict = Body(...), ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    key = f"soc:ladd:{ctx.uid}"
+    n = await redis_client.incr(key)
+    if n == 1:
+        await redis_client.expire(key, 600)
+    if n > 20:
+        raise ctx.err("cooldown", "⏳ একটু পরে চেষ্টা করুন।", "⏳ Try again in a few minutes.", 429)
+    try:
+        l = await links.add_link(ctx.session, ctx.uid, str(body.get("url", "")))
+    except providers.ProviderError as e:
+        raise ctx.err("bad_link", f"❌ {e}", f"❌ {e}", 400)
+    return await links.summary(ctx.session, l)
+
+
+@router.get("/links/{lid}/analytics")
+async def links_analytics(lid: str, days: int = 30, ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    return await links.analytics(ctx.session, await _own_link(ctx, lid), max(7, min(90, days)))
+
+
+@router.post("/links/{lid}/refresh")
+async def links_refresh(lid: str, ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    l = await _own_link(ctx, lid)
+    if not await redis_client.set(f"soc:lrf:{lid}", "1", nx=True, ex=S.MANUAL_REFRESH_COOLDOWN):
+        raise ctx.err("cooldown", "⏳ কিছুক্ষণ পর আবার রিফ্রেশ করুন।", "⏳ Please wait a few minutes before refreshing again.", 429)
+    ok = await links.sync_link(ctx.session, l)
+    return {"ok": ok, **(await links.analytics(ctx.session, l))}
+
+
+@router.post("/links/{lid}/remove")
+async def links_remove(lid: str, ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    await links.remove_link(ctx.session, await _own_link(ctx, lid))
+    return {"ok": True}
 
 
 @router.post("/connect")

@@ -80,6 +80,29 @@ async def ad_click(pid: str, request: Request):
     return RedirectResponse(url, status_code=302)
 
 
+@fastapi_app.get("/go/{code}")
+async def link_go(code: str, request: Request, s: str = ""):
+    """Tracked link of an added channel / page: count one visit (unique per visitor per day) and redirect."""
+    fallback = f"https://t.me/{BOT_USERNAME}"
+    if not (4 <= len(code) <= 12) or not code.isalnum():
+        return RedirectResponse(fallback, status_code=302)
+    ua = request.headers.get("user-agent", "")
+    if any(x in ua.lower() for x in _BOT_UA):                      # link previews / crawlers: redirect, do not count
+        from social import links as _links
+        async with AsyncSessionLocal() as sess:
+            from social.models import SocialLink
+            row = (await sess.execute(select(SocialLink.url).where(SocialLink.code == code))).first()
+        return RedirectResponse(row[0] if row else fallback, status_code=302)
+    ip = (request.headers.get("x-forwarded-for", "") or (request.client.host if request.client else "")).split(",")[0].strip()
+    who = hashlib.sha1(f"{ip}|{ua}".encode()).hexdigest()[:16]
+    first = bool(await redis_client.set(f"lnk:{code}:{who}", "1", nx=True, ex=86400))
+    from social import links as _links
+    url = await _links.record_click(code, s, first)
+    r = RedirectResponse(url or fallback, status_code=302)
+    r.headers["Referrer-Policy"] = "no-referrer"
+    return r
+
+
 def _page(name: str) -> HTMLResponse:
     path = os.path.join("webapp", f"{name}.html")
     try:

@@ -77,20 +77,34 @@ const real = {
   socialAnalytics: (id) => req("GET", `/social/accounts/${id}/analytics`),
   socialRefresh: (id) => req("POST", `/social/accounts/${id}/refresh`),
   socialDisconnect: (id) => req("POST", `/social/accounts/${id}/disconnect`),
+  // link mode: paste a public channel / page link, get a tracked link
+  socialLinks: () => req("GET", "/social/links"),
+  socialLinkAdd: (url) => req("POST", "/social/links", { url }),
+  socialLinkAnalytics: (id, days) => req("GET", `/social/links/${id}/analytics` + qs({ days })),
+  socialLinkRefresh: (id) => req("POST", `/social/links/${id}/refresh`),
+  socialLinkRemove: (id) => req("POST", `/social/links/${id}/remove`),
 };
 
 // Demo mode (outside Telegram): small in-browser stand-in so the screen can be designed without a backend.
 const demoSocial = (() => {
   const day = (i) => new Date(Date.now() - (27 - i) * 864e5).toISOString().slice(0, 10);
   const acc = { id: "demo-yt", provider: "youtube", name: "Demo Channel", username: "@demo", status: "active", followers: 1500, delta7: 28, last_sync: null };
+  const lnk = { id: "demo-l", provider: "youtube", name: "Demo Channel", username: "@demo", url: "https://www.youtube.com/@demo", tracked_url: "https://example.com/go/abc123", has_stats: true, clicks: 410, followers: 884, gained: 84, added: day(10) };
   return {
-    socialAccounts: async () => ({ enabled: true, max: 10, providers: [{ id: "youtube", label: "YouTube", enabled: true }, { id: "meta", label: "Facebook + Instagram", enabled: false }], items: [acc] }),
+    socialAccounts: async () => ({ enabled: true, links_enabled: true, yt_stats: true, max: 10, providers: [{ id: "youtube", label: "YouTube", enabled: true }, { id: "meta", label: "Facebook + Instagram", enabled: false }], items: [acc] }),
     socialConnect: async () => ({ url: "https://example.com" }),
     socialAnalytics: async () => ({ account: acc, followers: Array.from({ length: 28 }, (_, i) => ({ d: day(i), f: 1360 + i * 5 })), views28: 4200,
       posts: 40, daily: Array.from({ length: 28 }, (_, i) => ({ d: day(i), v: 100 + (i % 7) * 25 })), top: [{ id: "v1", title: "My best video", value: 900, url: "https://youtu.be/v1" }],
       insights: [{ k: "growth", d7: 28, d30: 140, pct7: 1.9 }, { k: "best_day", wd: 5 }, { k: "top_share", pct: 21 }] }),
     socialRefresh: async () => ({ ok: true, ...(await demoSocial.socialAnalytics()) }),
     socialDisconnect: async () => ({ ok: true }),
+    socialLinks: async () => ({ max: 20, items: [lnk] }),
+    socialLinkAdd: async () => lnk,
+    socialLinkAnalytics: async () => ({ link: lnk, followers: Array.from({ length: 14 }, (_, i) => ({ d: day(i + 14), f: 800 + i * 6 })),
+      clicks: Array.from({ length: 30 }, (_, i) => ({ d: day(i - 2), c: 5 + (i % 6) * 4, u: 4 + (i % 5) * 3 })), clicks_total_window: 410, uniques_window: 320,
+      sources: [{ s: "ads", c: 220 }, { s: "bot", c: 120 }], insights: [{ k: "since_added", gained: 84, clicks: 410 }, { k: "per_click", pct: 20.5 }] }),
+    socialLinkRefresh: async () => ({ ok: true, ...(await demoSocial.socialLinkAnalytics()) }),
+    socialLinkRemove: async () => ({ ok: true }),
   };
 })();
 

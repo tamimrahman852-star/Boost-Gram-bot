@@ -39,3 +39,11 @@ def provider_enabled(provider: str) -> bool:
 
 def redirect_uri(provider: str) -> str:
     return f"{PUBLIC_URL}/api/social/callback/{provider}"
+
+
+# ---- Link mode: users paste a public channel / page link, no login. Needs no tokens, so it does not depend on ENCRYPTION_KEY.
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()      # free: Google Cloud -> Credentials -> API key (YouTube Data API v3)
+LINKS_ENABLED = _flag("SOCIAL_LINKS_ENABLED")
+MAX_LINKS_PER_USER = int(os.getenv("SOCIAL_MAX_LINKS", "20"))
+# The tracker redirects, so it only ever sends visitors to these hosts (no open redirect for phishing).
+LINK_HOSTS = ("youtube.com", "youtu.be", "facebook.com", "fb.com", "fb.me", "instagram.com", "tiktok.com", "t.me", "x.com", "twitter.com")

@@ -49,7 +49,55 @@ class SocialSnapshot(Base):
     extra: Mapped[Optional[str]] = mapped_column(Text)                      # json: daily series + top content
 
 
+class SocialLink(Base):
+    """A channel / page the user added by pasting its public link (no login needed). `code` powers the tracked link /go/<code>."""
+    __tablename__ = "social_links"
+    __table_args__ = (UniqueConstraint("user_id", "url", name="uq_link_user_url"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
+    provider: Mapped[str] = mapped_column(String(16))                      # youtube | facebook | instagram | other
+    url: Mapped[str] = mapped_column(String(500))                          # normalised public link (https only, allow-listed hosts)
+    external_id: Mapped[Optional[str]] = mapped_column(String(64))         # YouTube channel id when resolved
+    name: Mapped[str] = mapped_column(String(255))
+    username: Mapped[Optional[str]] = mapped_column(String(128))
+    has_stats: Mapped[bool] = mapped_column(Integer, default=0)            # 1 when public numbers can be read (YouTube + API key)
+    base_followers: Mapped[Optional[int]] = mapped_column(Integer)         # audience size the day it was added
+    clicks_total: Mapped[int] = mapped_column(Integer, default=0)
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[Optional[str]] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SocialLinkSnapshot(Base):
+    """Public audience numbers of a link, one row per day."""
+    __tablename__ = "social_link_snapshots"
+    __table_args__ = (UniqueConstraint("link_id", "day", name="uq_linksnap_link_day"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    link_id: Mapped[str] = mapped_column(String(36), ForeignKey("social_links.id", ondelete="CASCADE"), index=True)
+    day: Mapped[str] = mapped_column(String(10))
+    followers: Mapped[int] = mapped_column(Integer, default=0)
+    views: Mapped[int] = mapped_column(Integer, default=0)                  # lifetime public views
+    posts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SocialLinkDay(Base):
+    """Clicks that went through the tracked link, per day. `uniques` = distinct visitors (one per visitor per day)."""
+    __tablename__ = "social_link_days"
+    __table_args__ = (UniqueConstraint("link_id", "day", "src", name="uq_linkday_link_day_src"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    link_id: Mapped[str] = mapped_column(String(36), ForeignKey("social_links.id", ondelete="CASCADE"), index=True)
+    day: Mapped[str] = mapped_column(String(10))
+    src: Mapped[str] = mapped_column(String(24), default="")                # optional ?s= label (campaign / placement)
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    uniques: Mapped[int] = mapped_column(Integer, default=0)
+
+
 async def ensure_social_tables():
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(
-            c, tables=[SocialAccount.__table__, SocialSnapshot.__table__], checkfirst=True))
+            c, tables=[SocialAccount.__table__, SocialSnapshot.__table__, SocialLink.__table__,
+                       SocialLinkSnapshot.__table__, SocialLinkDay.__table__], checkfirst=True))

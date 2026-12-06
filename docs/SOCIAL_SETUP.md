@@ -33,6 +33,23 @@ The new tables (`social_accounts`, `social_snapshots`) are created automatically
    `instagram_manage_insights`. Until approved, only app admins/testers can connect.
 5. The Instagram account must be a Professional account linked to a Facebook Page.
 
+## Link mode (no login, works today)
+Users paste a public channel / page link (or a YouTube `@handle`) in **Profile → Connected accounts → Add by link**. Nothing needs
+Google or Meta approval.
+
+* `SOCIAL_LINKS_ENABLED` (default on) switches the feature. It does not need `ENCRYPTION_KEY`.
+* `YOUTUBE_API_KEY` (free): Google Cloud → APIs & Services → Credentials → **Create credentials → API key**, with *YouTube Data API v3*
+  enabled. With it the bot reads PUBLIC subscriber / view / video counts once a day and shows "followers gained since added".
+  Without it YouTube links are still accepted and tracked, just without follower numbers.
+* Facebook, Instagram, TikTok, Telegram and X links are stored and click-tracked. Their public follower numbers are not available
+  through official APIs without the owner's permission, so the app does not pretend to read them.
+* `SOCIAL_MAX_LINKS` (default 20) limits links per user.
+* **Tracked link:** every added link gets `<PUBLIC_URL>/go/<code>`. Each visit is counted (total + unique per visitor per day) and the
+  visitor is redirected to the real page. Add `?s=ads` (any short label) to see which source sent the clicks. Redirects only go to
+  allow-listed hosts (YouTube, Facebook, Instagram, TikTok, Telegram, X), so the tracker cannot be abused as an open redirect.
+* Link previews and crawlers are redirected but not counted.
+* Everything above stays unchanged when you later finish Google / Meta verification: OAuth accounts and links live side by side.
+
 ## What the API cannot do (and the app does not pretend to)
 * Watch history, "who watched which video" and who follows whom are **not** available from YouTube/Facebook/Instagram APIs. The app
   shows the owner's own aggregated numbers only.
