@@ -1,0 +1,83 @@
+"""Gemini (free tier) writes the WORDING only. Every number comes from our own data through {placeholders}, the text is
+validated, cached per language for a day, and a built-in template is used whenever Gemini is missing or misbehaves."""
+import asyncio
+import hashlib
+import re
+import time
+from typing import Iterable, Optional
+
+import aiohttp
+
+from config import logger
+from database import redis_client
+from smart import settings as S
+
+LANG_NAMES = {
+    "en": "English", "bn": "Bengali", "ar": "Arabic", "de": "German", "es": "Spanish", "fa": "Persian", "fr": "French",
+    "hi": "Hindi", "id": "Indonesian", "ja": "Japanese", "kk": "Kazakh", "ko": "Korean", "my": "Burmese", "pt": "Portuguese",
+    "ru": "Russian", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "uz": "Uzbek", "vi": "Vietnamese", "zh": "Chinese",
+}
+_lock = asyncio.Lock()
+_last = [0.0]
+_PH = re.compile(r"\{(\w+)\}")
+
+
+async def _call(prompt: str) -> Optional[str]:
+    if not S.GEMINI_API_KEY:
+        return None
+    async with _lock:                                           # ~12 requests a minute, inside the free quota
+        wait = 5.0 - (time.monotonic() - _last[0])
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _last[0] = time.monotonic()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{S.GEMINI_MODEL}:generateContent"
+    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 300}}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
+            async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
+                if r.status != 200:
+                    logger.warning(f"gemini http {r.status}")
+                    return None
+                js = await r.json()
+        return (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+    except Exception as e:                                      # network, quota, odd payload: never break a run
+        logger.warning(f"gemini failed: {type(e).__name__}")
+        return None
+
+
+def valid(text: Optional[str], allowed: Iterable[str]) -> bool:
+    if not text or not 15 <= len(text) <= 420:
+        return False
+    low = text.lower()
+    if "http" in low or "www." in low or "<" in text or ">" in text or "t.me" in low:
+        return False
+    return set(_PH.findall(text)) <= set(allowed)
+
+
+async def template(kind: str, lang: str, brief: str, allowed: Iterable[str]) -> Optional[str]:
+    """A short message with placeholders for `kind` in `lang`, or None (caller then uses its own fallback)."""
+    allowed = sorted(set(allowed))
+    key = "smart:tpl:" + hashlib.sha1(f"{kind}|{lang}|{brief}|{','.join(allowed)}".encode()).hexdigest()[:24]
+    try:
+        cached = await redis_client.get(key)
+    except Exception:
+        cached = None
+    if cached:
+        return cached
+    ph = ", ".join("{" + a + "}" for a in allowed) or "(none)"
+    prompt = (
+        "You write one short push message for a Telegram bot that helps YouTube, Facebook and Instagram creators grow and run ads.\n"
+        f"Language: {LANG_NAMES.get(lang, 'English')}. Purpose: {brief}\n"
+        "Rules: at most 240 characters; friendly and concrete; at most 2 emojis; use ONLY these placeholders, written exactly "
+        f"like this: {ph}; never invent numbers, prices, rewards, deadlines, names, or claims about other users or about how busy "
+        "the bot is; no links, no hashtags, no HTML. Output only the message text.")
+    text = await _call(prompt)
+    if text:
+        text = text.strip().strip('"').strip()
+    if not valid(text, allowed):
+        return None
+    try:
+        await redis_client.set(key, text, ex=86400 * 3)
+    except Exception:
+        pass
+    return text

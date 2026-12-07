@@ -6,8 +6,14 @@ import { S, fail, patchUser } from "../state.js";
 import { haptic, openTelegramLink, openLink, mainButton, confirmDialog } from "../tg.js";
 
 const AT = { en: { quick: "Promote my channel or page", quick_sub: "Tap a button from a link you added. Clicks are tracked in Connected accounts.", quick_none: "Add your YouTube / Facebook / Instagram link in Profile → Connected accounts to get ready-made Subscribe and Follow buttons.",
+    ab: "A/B test (optional)", ab_text: "Variant B text", ab_btn: "Variant B button", ab_hint: "Both versions get a fair trial, then most posts go to the better one automatically.",
+    roi_t: "Return on your spend", cpc: "Cost per click", cpf: "Est. cost per new follower", gained: "Followers gained since start", ad_clicks: "Clicks via ad link", roi_note: "Follower numbers are an estimate: they include organic growth during the campaign.",
+    var_t: "A/B results", var_posts: "posts", lead: "Leading", filt_t: "Invalid clicks removed", filt_note: "Bots, repeat clicks and bursts are not counted or billed.",
     b2: "Second button (optional)", b2_text: "Button 2 text", b2_link: "Button 2 link", quick_ok: "Button added", honest: "Buttons open the page; people choose to subscribe or follow on their own. Ads cannot reward actions." },
   bn: { quick: "আমার চ্যানেল বা পেজ প্রমোট করুন", quick_sub: "যোগ করা লিংক থেকে একটি বাটন বেছে নিন। ক্লিক কানেক্টেড অ্যাকাউন্টে ট্র্যাক হবে।", quick_none: "রেডি Subscribe ও Follow বাটন পেতে প্রোফাইল → কানেক্টেড অ্যাকাউন্টে আপনার YouTube / Facebook / Instagram লিংক যোগ করুন।",
+    ab: "A/B টেস্ট (ঐচ্ছিক)", ab_text: "B ভার্সনের লেখা", ab_btn: "B ভার্সনের বাটন", ab_hint: "দুটো ভার্সনই সমান সুযোগ পায়, তারপর বেশিরভাগ পোস্ট নিজে থেকে ভালোটায় যায়।",
+    roi_t: "খরচের বিপরীতে ফল", cpc: "প্রতি ক্লিকে খরচ", cpf: "আনুমানিক প্রতি নতুন ফলোয়ারে খরচ", gained: "শুরুর পর বাড়া ফলোয়ার", ad_clicks: "বিজ্ঞাপন লিংকে ক্লিক", roi_note: "ফলোয়ার সংখ্যা আনুমানিক: ক্যাম্পেইনের সময়ের স্বাভাবিক বৃদ্ধিও এতে ধরা হয়।",
+    var_t: "A/B ফলাফল", var_posts: "পোস্ট", lead: "এগিয়ে", filt_t: "বাদ দেওয়া অবৈধ ক্লিক", filt_note: "বট, বারবার ক্লিক ও হঠাৎ ক্লিকের ঢল গোনা বা বিল করা হয় না।",
     b2: "দ্বিতীয় বাটন (ঐচ্ছিক)", b2_text: "বাটন ২ এর লেখা", b2_link: "বাটন ২ এর লিংক", quick_ok: "বাটন যোগ হয়েছে", honest: "বাটন পেজ খোলে; সাবস্ক্রাইব বা ফলো করা মানুষের নিজের সিদ্ধান্ত। বিজ্ঞাপনে কোনো কাজের বিনিময়ে পুরস্কার দেওয়া যায় না।" } };
 const at = (k) => (AT[getLang()] || AT.en)[k] ?? AT.en[k];
 const money = (n) => fmt(n) + " GRAM";
@@ -136,6 +142,15 @@ export async function channel({ root, params, back, replace }) {
     stat(pct(s.ctr), t("ads.ctr"), "bolt", "g4"), stat(fmt(s.bot_starts), t("ads.bot_starts"), "bot", "g1"),
     stat(dash(s.rpm, short), t("ads.rpm"), "star", "g3"), stat(dash(s.epc, short), t("ads.epc"), "link", "g5")));
   kids.push(h("div", { class: "section" }, seriesBlock(d.series)));
+  const rl = d.roi && d.roi.link, kv = (a, b) => h("div", { class: "row between small", style: { padding: "5px 0" } }, h("span", { class: "muted" }, a), h("span", { class: "num" }, b));
+  if (d.roi && (d.roi.cpc != null || rl)) kids.push(h("div", { class: "card flat mt col" }, h("div", { class: "h3" }, "💰 " + at("roi_t")),
+    d.roi.cpc != null && kv(at("cpc"), fmt(d.roi.cpc) + " GRAM"),
+    rl && kv(at("ad_clicks"), fmt(rl.ad_clicks)), rl && rl.gained != null && kv(at("gained"), (rl.gained > 0 ? "+" : "") + fmt(rl.gained)),
+    rl && rl.cost_per_follower != null && kv(at("cpf"), fmt(rl.cost_per_follower) + " GRAM"),
+    rl && rl.gained != null && h("div", { class: "tiny muted" }, at("roi_note"))));
+  if (d.variants && d.variants.length) kids.push(h("div", { class: "card flat mt col" }, h("div", { class: "h3" }, "🧪 " + at("var_t")),
+    ...d.variants.map((v) => kv((v.variant || "a").toUpperCase() + (v.leading ? " · " + at("lead") + " ✅" : "") + " · " + fmt(v.posts) + " " + at("var_posts"), pct(v.ctr) + " CTR · " + fmt(v.clicks) + " / " + fmt(v.views)))));
+  if (d.filtered && d.filtered.total) kids.push(h("div", { class: "card flat mt col" }, h("div", { class: "h3" }, "🛡 " + at("filt_t")), kv(at("filt_note"), fmt(d.filtered.total))));
   if (!S.config.ads || S.config.ads.view_sync === false) { /* views may be unavailable */ }
   kids.push(h("div", { class: "section" }, h("div", { class: "head" }, h("div", { class: "h2" }, t("ads.slots_title"))),
     h("div", { class: "card flat" }, h("div", { class: "chips" }, c.slots.map((x) => h("span", { class: "chip on", style: { pointerEvents: "none" } }, x))),
@@ -188,7 +203,7 @@ function settingsSheet(c, onSaved) {
 export async function create({ root, replace }) {
   const cfg = S.config.ads || {}, models = cfg.models || ["cpc"];
   const bounds = (m) => cfg[m] || { min: 1, default: 1, max: 1e9 };
-  const st = { title: "", text: "", button_text: "", button_url: "", button2_text: "", button2_url: "", links: [], pricing: models.includes("cpm") ? "cpm" : "cpc", bid: 0, budget: 500000, posts_per_day: 6, days: 7, min_members: 0, blob: null, kind: null, preview: null, busy: false, est: null };
+  const st = { title: "", text: "", button_text: "", button_url: "", button2_text: "", button2_url: "", text_b: "", button_text_b: "", links: [], pricing: models.includes("cpm") ? "cpm" : "cpc", bid: 0, budget: 500000, posts_per_day: 6, days: 7, min_members: 0, blob: null, kind: null, preview: null, busy: false, est: null };
   st.bid = bounds(st.pricing).default;
   root.append(h("div", { class: "pagehead" }, h("div", { class: "h1" }, t("ads.new_campaign"))));
   const wrap = h("div", { class: "col gap-lg" }); root.append(wrap);
@@ -208,7 +223,7 @@ export async function create({ root, replace }) {
         row(t("ads.est_publishers", { n: 100 - com }), money(e.publisher_share)), row(t("ads.est_fee", { n: com }), money(e.platform_fee))) : h("div", { class: "callout warn" }, icon("info", 16), h("div", null, t("ads.est_none"))),
       h("div", { class: "tiny muted", style: { marginTop: "8px" } }, t("ads.escrow_note")));
   };
-  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && (!st.button2_text.trim() === !st.button2_url.trim()) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * (st.pricing === "cpm" ? 1 : 3)) && st.budget <= S.user.balance; };
+  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && (!st.button2_text.trim() === !st.button2_url.trim()) && (!st.text_b.trim() || st.text_b.trim().length >= 10) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * (st.pricing === "cpm" ? 1 : 3)) && st.budget <= S.user.balance; };
   const sync = () => mainButton.set({ text: t("ads.launch") + " · " + short(st.budget), disabled: !valid() || st.busy, loading: st.busy, onClick: submit });
   const field = (label, el, hint) => h("div", { class: "field" }, h("label", null, label), el, hint && h("div", { class: "hint" }, hint));
   const nin = (key) => h("input", { class: "input num", inputmode: "numeric", value: st[key], oninput: (e) => { st[key] = parseInt(e.target.value.replace(/\D/g, "")) || 0; refreshEst(); sync(); } });
@@ -251,6 +266,10 @@ export async function create({ root, replace }) {
       drop(),
       h("div", { class: "grid2" }, field(t("ads.c_btn"), h("input", { class: "input", value: st.button_text, maxlength: 32, placeholder: t("ads.c_btn_ph"), oninput: (e) => { st.button_text = e.target.value; upPrev(); sync(); } })),
         field(t("ads.c_link"), h("input", { class: "input", value: st.button_url, placeholder: "https://t.me/…", autocapitalize: "none", oninput: (e) => { st.button_url = e.target.value; sync(); } }))),
+      h("div", { class: "small muted" }, at("ab")),
+      field(at("ab_text"), h("textarea", { class: "input", rows: 3, maxlength: 900, value: st.text_b, oninput: (e) => { st.text_b = e.target.value; sync(); } })),
+      field(at("ab_btn"), h("input", { class: "input", value: st.button_text_b, maxlength: 32, oninput: (e) => { st.button_text_b = e.target.value; sync(); } })),
+      h("div", { class: "tiny muted" }, at("ab_hint")),
       h("div", { class: "small muted" }, at("b2")),
       h("div", { class: "grid2" }, field(at("b2_text"), h("input", { class: "input", value: st.button2_text, maxlength: 32, oninput: (e) => { st.button2_text = e.target.value; upPrev(); sync(); } })),
         field(at("b2_link"), h("input", { class: "input", value: st.button2_url, placeholder: "https://…", autocapitalize: "none", oninput: (e) => { st.button2_url = e.target.value; sync(); } }))),
@@ -274,7 +293,7 @@ export async function create({ root, replace }) {
   async function submit() {
     if (!valid() || st.busy) return; st.busy = true; sync();
     try {
-      const r = await api.adCreateCampaign({ title: st.title.trim(), text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), button2_text: st.button2_text.trim(), button2_url: st.button2_url.trim(), pricing: st.pricing, bid: st.bid, budget: st.budget, posts_per_day: st.posts_per_day, days: st.days, min_members: st.min_members, blob: st.blob });
+      const r = await api.adCreateCampaign({ title: st.title.trim(), text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), button2_text: st.button2_text.trim(), button2_url: st.button2_url.trim(), text_b: st.text_b.trim(), button_text_b: st.button_text_b.trim(), pricing: st.pricing, bid: st.bid, budget: st.budget, posts_per_day: st.posts_per_day, days: st.days, min_members: st.min_members, blob: st.blob });
       patchUser({ balance: r.balance }); confetti(50); haptic.ok(); mainButton.hide();
       wrap.replaceChildren(h("div", { class: "card center", style: { padding: "30px 18px" } }, h("div", { style: { fontSize: "56px" } }, "⏳"), h("div", { class: "h2" }, t("ads.submitted")), h("div", { class: "muted", style: { margin: "6px 0 14px" } }, t("ads.submitted_sub")), h("button", { class: "btn", onclick: () => replace("adcampaign", { id: r.campaign.id }) }, t("common.continue"))));
     } catch (e) { fail(e); st.busy = false; sync(); }

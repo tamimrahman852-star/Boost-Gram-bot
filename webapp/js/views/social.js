@@ -25,6 +25,7 @@ const TXT = {
     since_added: "Since you added it: {gained} followers from {clicks} clicks.", per_click: "About {pct} new followers per 100 clicks.",
     no_public_stats: "Public follower numbers are not available for this platform, so clicks are tracked. Connect the account (Google or Meta) later to see full analytics.",
     no_clicks: "No clicks yet. Share the tracked link to start counting.", other: "Link",
+    bio_title: "Link-in-bio page", bio_sub: "One public page with all your links as buttons. Every click is counted.", bio_on: "Page is on", bio_name: "Page title", bio_save: "Save", bio_saved: "Saved", bio_share: "Copy page link",
   },
   bn: {
     title: "সংযুক্ত অ্যাকাউন্ট", sub: "আপনার নিজের গ্রোথ এক জায়গায় দেখুন", read_only: "শুধু দেখার (read-only) অনুমতি। আমরা আপনার হয়ে পোস্ট, ফলো বা মেসেজ করি না, আর যেকোনো সময় সংযোগ বিচ্ছিন্ন করতে পারবেন।",
@@ -44,6 +45,7 @@ top_share: "আপনার সেরা ভিডিও সাম্প্র�
     since_added: "যোগ করার পর {clicks} ক্লিকে {gained} ফলোয়ার বেড়েছে।", per_click: "প্রতি ১০০ ক্লিকে প্রায় {pct} নতুন ফলোয়ার।",
     no_public_stats: "এই প্ল্যাটফর্মের পাবলিক ফলোয়ার সংখ্যা পাওয়া যায় না, তাই ক্লিক ট্র্যাক হচ্ছে। পূর্ণ অ্যানালিটিক্সের জন্য পরে অ্যাকাউন্ট (Google বা Meta) সংযুক্ত করুন।",
     no_clicks: "এখনো কোনো ক্লিক নেই। গোনা শুরু করতে ট্র্যাকড লিংক শেয়ার করুন।", other: "লিংক",
+    bio_title: "লিংক-ইন-বায়ো পেজ", bio_sub: "আপনার সব লিংক বাটন হিসেবে একটি পাবলিক পেজে। প্রতিটি ক্লিক গোনা হয়।", bio_on: "পেজ চালু", bio_name: "পেজের নাম", bio_save: "সেভ", bio_saved: "সেভ হয়েছে", bio_share: "পেজের লিংক কপি",
   },
 };
 const tr = (k, p = {}) => ((TXT[getLang()] || TXT.en)[k] ?? TXT.en[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => (p[n] ?? ""));
@@ -58,7 +60,7 @@ export async function render({ root }) {
   root.append(h("div", { class: "pagehead" }, h("div", { class: "h1" }, tr("title")), h("div", { class: "small muted" }, tr("sub"))));
   const body = h("div", { class: "col gap-lg" }, ...skeleton(2, 90));
   root.append(body);
-  let D = null, L = null;
+  let D = null, L = null, B = null;
   const onVisible = () => { if (document.visibilityState === "visible") load(); };       // coming back from the OAuth page
   document.addEventListener("visibilitychange", onVisible);
 
@@ -74,6 +76,7 @@ export async function render({ root }) {
   async function loadLinks() {
     if (!D.links_enabled) { L = null; return; }
     try { L = await api.socialLinks(); } catch (e) { L = null; }
+    try { B = await api.socialBio(); } catch (e) { B = null; }
   }
   async function addLink(input, btn) {
     const url = input.value.trim();
@@ -90,7 +93,19 @@ export async function render({ root }) {
     return h("div", { class: "col" },
       h("div", { class: "h3" }, "🔗 " + tr("link_title")), h("div", { class: "small muted" }, tr("link_sub")),
       h("div", { class: "row", style: { gap: "8px" } }, input, btn),
-      items.length ? h("div", { class: "col" }, ...items.map(linkCard)) : h("div", { class: "small muted center" }, tr("links_none")));
+      items.length ? h("div", { class: "col" }, ...items.map(linkCard)) : h("div", { class: "small muted center" }, tr("links_none")),
+      bioBox());
+  }
+  function bioBox() {
+    if (!B || !(L && L.items && L.items.length)) return null;
+    const name = h("input", { class: "input", value: B.title, maxlength: 80, placeholder: tr("bio_name"), style: { flex: 1 } });
+    const save = async (patch) => { try { B = await api.socialBioSet(patch); toast(tr("bio_saved"), "ok"); draw(); } catch (e) { fail(e); } };
+    return h("div", { class: "card flat col" },
+      h("div", { class: "h3" }, "🌐 " + tr("bio_title")), h("div", { class: "small muted" }, tr("bio_sub")),
+      h("label", { class: "row", style: { gap: "8px" } }, h("input", { type: "checkbox", checked: B.enabled, onchange: (e) => save({ enabled: e.target.checked, title: name.value }) }), h("span", null, tr("bio_on"))),
+      h("div", { class: "row", style: { gap: "8px" } }, name, h("button", { class: "btn sm sec", onclick: () => save({ title: name.value }) }, tr("bio_save"))),
+      B.enabled && B.url ? h("div", { class: "col" }, h("div", { class: "small", style: { wordBreak: "break-all" } }, B.url),
+        h("button", { class: "btn sm sec", onclick: async () => { if (await copyText(B.url)) toast(tr("copied"), "ok"); } }, icon("copy", 16), " " + tr("bio_share"))) : null);
   }
   function linkCard(l) {
     return h("div", { class: "card tap", onclick: () => linkDetail(l, async () => { await loadLinks(); draw(); }) }, h("div", { class: "row" },

@@ -55,7 +55,8 @@ async def bot_channel_status(ev: ChatMemberUpdated):
 async def notify_admins_new_campaign(bot: Bot, c: AdCampaign, file_id=None):
     cap = (f"📣 <b>New ad campaign — review</b>\n\n👤 <code>{c.advertiser_id}</code>\n🏷 {esc(c.title)}\n\n{esc(c.text)}\n\n"
            f"🔗 {esc(c.button_url)}  [{esc(c.button_text)}]\n"
-           + (f"🔗 {esc(c.button2_url)}  [{esc(c.button2_text)}]\n" if c.button2_url else "") +
+           + (f"🔗 {esc(c.button2_url)}  [{esc(c.button2_text)}]\n" if c.button2_url else "")
+           + (f"🅱️ Variant B: {esc(c.text_b)}\n" if c.text_b else "") +
            f"💰 Budget {c.budget:,.0f} · {c.pricing.upper()} bid {c.bid:,.0f} · {c.posts_per_day}/day")
     kb = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Approve", callback_data=f"adm:ad:ok:{c.id}"),

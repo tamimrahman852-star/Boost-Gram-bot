@@ -64,6 +64,26 @@ ad marketplace (ads are posted in publishers' Telegram channels, billed per 1,00
 * Ads never reward viewers for subscribing or following. Do not add such rewards (YouTube/Meta/Telegram fake-engagement rules).
 * Existing databases get the two new columns (`button2_text`, `button2_url`) automatically on start (`migrate_ads_buttons`).
 
+## Smart layer: Gemini notifications, fraud filter, ROI, A/B tests, link-in-bio
+All free. New environment variables (all optional):
+
+* `GEMINI_API_KEY` (free: https://aistudio.google.com/apikey) and `GEMINI_MODEL` (default `gemini-2.0-flash`; change it if Google retires the name).
+  Gemini only writes the WORDING of messages, once per (message type, language) per day and cached, so the free quota is plenty. No user data is
+  sent to it: numbers are filled in locally via placeholders. If the key is missing or Gemini fails, built-in English and Bengali texts are used.
+* `SMART_NOTIFY` (default `1`), `SMART_SEND_HOUR_UTC` (default `12`), `SMART_SEND_PER_SECOND` (default `15`), `SMART_DORMANT_DAYS` (default `7`).
+* **Daily digest** (one run a day): each user gets at most ONE message, and only when there is a real reason: ad budget under 20%, weekly growth
+  report / stalled growth for a YouTube link with public numbers, welcome tips for the first 3 days, unclaimed balance for users away 7+ days, or a streak
+  about to end. It never goes to users who blocked the bot, have notifications off, or tapped "Stop tips" (`users.smart_tips`). No fake activity or numbers.
+* **Admin commands:** `/push <new|old|active|all|user_id> | <what to say>` shows an audience count and a preview, then sends after you confirm.
+  Gemini writes it per language; max one admin push per user per 12 hours. `/digest` runs the daily digest immediately.
+* **Click-fraud filter:** ad clicks from bots/script user agents, one visitor clicking too many placements, and sudden bursts are redirected but not
+  counted or billed. The advertiser sees the removed total in the campaign screen.
+* **ROI:** cost per click, and for ads pointing at the advertiser's own tracked link: clicks via the ad link, followers gained since the campaign start
+  and an ESTIMATED cost per new follower (includes organic growth, labelled as an estimate).
+* **A/B tests:** an optional second wording (and button label) per campaign. Both get a fair trial, then Thompson sampling moves most posts to the winner.
+* **Link-in-bio:** `/b/<slug>`, opt-in per user, lists the added links as buttons (tracked with source "bio").
+* New columns/tables are created automatically on start.
+
 ## What the API cannot do (and the app does not pretend to)
 * Watch history, "who watched which video" and who follows whom are **not** available from YouTube/Facebook/Instagram APIs. The app
   shows the owner's own aggregated numbers only.

@@ -83,6 +83,8 @@ const real = {
   socialLinkAnalytics: (id, days) => req("GET", `/social/links/${id}/analytics` + qs({ days })),
   socialLinkRefresh: (id) => req("POST", `/social/links/${id}/refresh`),
   socialLinkRemove: (id) => req("POST", `/social/links/${id}/remove`),
+  socialBio: () => req("GET", "/social/bio"),
+  socialBioSet: (o) => req("POST", "/social/bio", o),
 };
 
 // Demo mode (outside Telegram): small in-browser stand-in so the screen can be designed without a backend.
@@ -105,6 +107,8 @@ const demoSocial = (() => {
       sources: [{ s: "ads", c: 220 }, { s: "bot", c: 120 }], insights: [{ k: "since_added", gained: 84, clicks: 410 }, { k: "per_click", pct: 20.5 }] }),
     socialLinkRefresh: async () => ({ ok: true, ...(await demoSocial.socialLinkAnalytics()) }),
     socialLinkRemove: async () => ({ ok: true }),
+    socialBio: async () => ({ enabled: true, title: "My links", url: "https://example.com/b/demo1234" }),
+    socialBioSet: async (o) => ({ enabled: o.enabled ?? true, title: o.title ?? "My links", url: "https://example.com/b/demo1234" }),
   };
 })();
 

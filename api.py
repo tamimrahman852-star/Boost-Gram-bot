@@ -290,7 +290,7 @@ async def user_dict(ctx: Ctx) -> dict:
         "total_earned": num(u.total_earned), "total_withdrawn": num(u.total_withdrawn),
         "completed_tasks": u.completed_tasks_count, "referral_earnings": num(u.referral_earnings),
         "referral_code": u.referral_code, "referral_tier": u.referral_tier, "language": u.language,
-        "notifications": u.notifications_enabled, "locked": num(locked), "withdrawable": num(wd),
+        "notifications": u.notifications_enabled, "tips": bool(u.smart_tips), "locked": num(locked), "withdrawable": num(wd),
     }
 
 
@@ -1272,6 +1272,8 @@ async def settings(body: dict = Body(...), ctx: Ctx = Depends(auth)):
         user.language = lang
     if "notifications" in body:
         user.notifications_enabled = bool(body["notifications"])
+    if "tips" in body:
+        user.smart_tips = bool(body["tips"])
     from growth import clean_list
     if "country" in body:
         cc = clean_list([body.get("country")], upper=True, maxn=1)

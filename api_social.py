@@ -13,6 +13,7 @@ from api import ApiError, Ctx, auth
 from config import BOT_USERNAME, PUBLIC_URL, logger
 from database import AsyncSessionLocal, redis_client
 from social import links, providers, service, settings as S
+from social import bio
 from social.models import SocialAccount, SocialLink
 
 router = APIRouter(prefix="/api/social")
@@ -93,6 +94,19 @@ async def links_remove(lid: str, ctx: Ctx = Depends(auth)):
     _links_on(ctx)
     await links.remove_link(ctx.session, await _own_link(ctx, lid))
     return {"ok": True}
+
+
+@router.get("/bio")
+async def bio_get(ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    return bio.dto(await bio.get(ctx.session, ctx.uid))
+
+
+@router.post("/bio")
+async def bio_set(body: dict = Body(...), ctx: Ctx = Depends(auth)):
+    _links_on(ctx)
+    en = body.get("enabled")
+    return bio.dto(await bio.save(ctx.session, ctx.uid, body.get("title"), None if en is None else bool(en)))
 
 
 @router.post("/connect")

@@ -171,12 +171,14 @@ def tracker_url(pid: str) -> str:
     return f"{PUBLIC_URL}/r/{pid}"
 
 
-def post_html(c: AdCampaign) -> str:
-    return f"{esc(c.text)}\n\n<i>📣 Sponsored · via @{esc(BOT_USERNAME)}</i>"
+def post_html(c: AdCampaign, variant: str = "a") -> str:
+    body = c.text_b if variant == "b" and c.text_b else c.text
+    return f"{esc(body)}\n\n<i>📣 Sponsored · via @{esc(BOT_USERNAME)}</i>"
 
 
-def post_kb(c: AdCampaign, pid: str) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(text=c.button_text[:40], url=tracker_url(pid))]]
+def post_kb(c: AdCampaign, pid: str, variant: str = "a") -> InlineKeyboardMarkup:
+    label = c.button_text_b if variant == "b" and c.button_text_b else c.button_text
+    rows = [[InlineKeyboardButton(text=label[:40], url=tracker_url(pid))]]
     if c.button2_text and c.button2_url:                       # second button: same tracker, ?b=2 picks its destination
         rows.append([InlineKeyboardButton(text=c.button2_text[:40], url=tracker_url(pid) + "?b=2")])
     rows.append([InlineKeyboardButton(text=f"🤖 @{BOT_USERNAME}", url=f"https://t.me/{BOT_USERNAME}?start=ad_{pid[:32]}")])
@@ -215,7 +217,7 @@ async def fetch_views(username: str, message_id: int) -> Optional[int]:
 async def post_exists(bot: Bot, p: AdPlacement, c: AdCampaign, ch: AdChannel) -> Optional[bool]:
     """True/False if we can tell whether the ad post is still in the channel, None if unknown."""
     try:
-        await bot.edit_message_reply_markup(chat_id=ch.chat_id, message_id=p.message_id, reply_markup=post_kb(c, p.id))
+        await bot.edit_message_reply_markup(chat_id=ch.chat_id, message_id=p.message_id, reply_markup=post_kb(c, p.id, p.variant or "a"))
         return True
     except TelegramBadRequest as e:
         low = str(e).lower()
@@ -325,6 +327,15 @@ async def schedule_once(now: Optional[datetime] = None) -> int:
                 AdPlacement.created_at >= now - timedelta(days=30), AdPlacement.status.in_(("posted", "completed"))).group_by(AdPlacement.channel_id))).all():
             if v and v >= 1000:
                 ctr[chid] = min(Decimal("0.2"), Decimal(int(k or 0)) / Decimal(int(v)))
+        ab_ids = [c.id for c in camps if c.text_b]
+        arms: dict = {}                                    # campaign -> {"a": (posts, views, clicks), "b": ...} for the A/B picker
+        if ab_ids:
+            for cid_, var, n_, v_, k_ in (await s.execute(select(
+                    AdPlacement.campaign_id, AdPlacement.variant, func.count(AdPlacement.id), func.coalesce(func.sum(AdPlacement.views), 0),
+                    func.coalesce(func.sum(AdPlacement.clicks), 0)).where(
+                    AdPlacement.campaign_id.in_(ab_ids), AdPlacement.status.in_(("scheduled", "posted", "completed")))
+                    .group_by(AdPlacement.campaign_id, AdPlacement.variant))).all():
+                arms.setdefault(cid_, {})[var or "a"] = (int(n_), int(v_), int(k_))
         for utc, key, ch in sorted(due, key=lambda x: x[0]):
             if (ch.id, key) in done_keys:
                 continue
@@ -338,8 +349,14 @@ async def schedule_once(now: Optional[datetime] = None) -> int:
                     best, best_score = c, score
             if not best:
                 continue                                   # nothing to show; tried again every tick until the grace time ends
+            variant = "a"
+            if best.text_b:
+                from smart.ab import pick_variant
+                variant = pick_variant(arms.setdefault(best.id, {}))
+                n_, v_, k_ = arms[best.id].get(variant, (0, 0, 0))
+                arms[best.id][variant] = (n_ + 1, v_, k_)
             s.add(AdPlacement(campaign_id=best.id, channel_id=ch.id, owner_id=ch.owner_id, advertiser_id=best.advertiser_id,
-                              status="scheduled", scheduled_for=utc, slot=key))
+                              status="scheduled", scheduled_for=utc, slot=key, variant=variant))
             best.total_posts += 1
             per_camp[best.id] = per_camp.get(best.id, 0) + 1
             per_pair.add((best.id, ch.id))
@@ -351,8 +368,8 @@ async def schedule_once(now: Optional[datetime] = None) -> int:
 # --------------------------------------------------------------------------------------
 # 2) posting
 # --------------------------------------------------------------------------------------
-async def _send_ad(bot: Bot, c: AdCampaign, ch: AdChannel, pid: str):
-    kb, cap = post_kb(c, pid), post_html(c)
+async def _send_ad(bot: Bot, c: AdCampaign, ch: AdChannel, pid: str, variant: str = "a"):
+    kb, cap = post_kb(c, pid, variant), post_html(c, variant)
     if c.media_file_id and c.media_type == "video":
         return await bot.send_video(ch.chat_id, c.media_file_id, caption=cap, reply_markup=kb, parse_mode=ParseMode.HTML, supports_streaming=True)
     if c.media_file_id and c.media_type == "animation":
@@ -380,7 +397,7 @@ async def post_once(bot: Bot, now: Optional[datetime] = None) -> int:
                 await s.commit()
                 continue
             try:
-                msg = await _send_ad(bot, c, ch, p.id)
+                msg = await _send_ad(bot, c, ch, p.id, p.variant or "a")
             except (TelegramRetryAfter, TelegramNetworkError):
                 if now - _aware(p.scheduled_for) > timedelta(minutes=AdRules.SLOT_GRACE_MIN):
                     await release_placement(s, p, c, "failed", "telegram unavailable")

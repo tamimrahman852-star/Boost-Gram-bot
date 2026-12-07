@@ -65,11 +65,11 @@ async def ad_click(pid: str, request: Request, b: str = ""):
     if len(pid) != 36:
         return RedirectResponse(fallback, status_code=302)
     async with AsyncSessionLocal() as s:
-        row = (await s.execute(select(AdPlacement.status, AdCampaign.button_url, AdCampaign.button2_url).join(
+        row = (await s.execute(select(AdPlacement.status, AdCampaign.button_url, AdCampaign.button2_url, AdPlacement.campaign_id).join(
             AdCampaign, AdCampaign.id == AdPlacement.campaign_id).where(AdPlacement.id == pid))).first()
         if not row:
             return RedirectResponse(fallback, status_code=302)
-        status, url, url2 = row
+        status, url, url2, camp_id = row
         if b == "2" and url2:
             url = url2
         ua = request.headers.get("user-agent", "")
@@ -77,9 +77,30 @@ async def ad_click(pid: str, request: Request, b: str = ""):
         if status == "posted" and not any(x in ua.lower() for x in _BOT_UA):
             who = hashlib.sha1(f"{ip}|{ua}".encode()).hexdigest()[:16]
             if await redis_client.set(f"clk:{pid}:{who}", "1", nx=True, ex=86400):
-                await s.execute(update(AdPlacement).where(AdPlacement.id == pid).values(clicks=AdPlacement.clicks + 1))
-                await s.commit()
+                from smart import fraud
+                why = await fraud.check(camp_id, who, ua)                # bots, one visitor hammering, sudden bursts
+                if why:
+                    await fraud.record(camp_id, why)                     # redirected, but not counted or billed
+                else:
+                    await s.execute(update(AdPlacement).where(AdPlacement.id == pid).values(clicks=AdPlacement.clicks + 1))
+                    await s.commit()
     return RedirectResponse(url, status_code=302)
+
+
+@fastapi_app.get("/b/{slug}")
+async def bio_page(slug: str):
+    """Public link-in-bio page (opt-in by the owner)."""
+    from fastapi.responses import HTMLResponse
+    from social import bio as _bio
+    from social.models import SocialBio, SocialLink
+    if not (4 <= len(slug) <= 12) or not slug.isalnum():
+        return HTMLResponse("<h3>Not found</h3>", status_code=404)
+    async with AsyncSessionLocal() as sess:
+        b = (await sess.execute(select(SocialBio).where(SocialBio.slug == slug))).scalar_one_or_none()
+        if not b or not b.enabled:
+            return HTMLResponse("<h3>Not found</h3>", status_code=404)
+        rows = (await sess.execute(select(SocialLink).where(SocialLink.user_id == b.user_id).order_by(SocialLink.created_at).limit(20))).scalars().all()
+    return HTMLResponse(_bio.render(b.title, rows), headers={"Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex"})
 
 
 @fastapi_app.get("/go/{code}")

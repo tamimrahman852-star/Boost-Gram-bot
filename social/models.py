@@ -96,8 +96,19 @@ class SocialLinkDay(Base):
     uniques: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class SocialBio(Base):
+    """Optional public link-in-bio page (/b/<slug>): the owner's added links as buttons, each one click-tracked."""
+    __tablename__ = "social_bios"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(12), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(80), default="")
+    enabled: Mapped[bool] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 async def ensure_social_tables():
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(
             c, tables=[SocialAccount.__table__, SocialSnapshot.__table__, SocialLink.__table__,
-                       SocialLinkSnapshot.__table__, SocialLinkDay.__table__], checkfirst=True))
+                       SocialLinkSnapshot.__table__, SocialLinkDay.__table__, SocialBio.__table__], checkfirst=True))

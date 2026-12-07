@@ -106,7 +106,7 @@ def _campaign_dto(c: AdCampaign, rows) -> dict:
     st = _stats(rows)
     return {
         "id": c.id, "title": c.title, "text": c.text, "has_image": bool(c.media_file_id), "media_type": c.media_type if c.media_file_id else None,
-        "button_text": c.button_text, "button_url": c.button_url, "button2_text": c.button2_text, "button2_url": c.button2_url, "status": c.status, "reject_reason": c.reject_reason,
+        "button_text": c.button_text, "button_url": c.button_url, "button2_text": c.button2_text, "button2_url": c.button2_url, "text_b": c.text_b, "button_text_b": c.button_text_b, "status": c.status, "reject_reason": c.reject_reason,
         "pricing": c.pricing, "bid": num(c.bid),
         "budget": num(c.budget), "spent": num(c.spent), "refunded": num(c.refunded), "remaining": num(remaining(c)),
         "posts_per_day": c.posts_per_day, "min_members": c.min_members,
@@ -441,6 +441,7 @@ async def ads_list(ctx: Ctx = Depends(auth)):
 @router.post("/ads/campaigns")
 async def ads_create(title: str = Form(...), text: str = Form(...), button_text: str = Form(...), button_url: str = Form(...),
                      button2_text: str = Form(""), button2_url: str = Form(""),
+                     text_b: str = Form(""), button_text_b: str = Form(""),
                      pricing: str = Form("cpm"), bid: str = Form(...), budget: str = Form(...), posts_per_day: int = Form(6),
                      days: int = Form(7), min_members: int = Form(0), start_in_hours: int = Form(0),
                      media: Optional[UploadFile] = File(None), ctx: Ctx = Depends(auth)):
@@ -450,6 +451,11 @@ async def ads_create(title: str = Form(...), text: str = Form(...), button_text:
     url = _clean_link(ctx, button_url)
     await _check_own_go(ctx, url)
     b2_text, b2_url = await _second_button(ctx, button2_text, button2_url)
+    text_b, button_text_b = (text_b or "").strip(), (button_text_b or "").strip()
+    if text_b and not 10 <= len(text_b) <= 900:
+        raise ctx.err("invalid", "❌ B ভার্সনের লেখা ১০–৯০০ অক্ষরের হতে হবে।", "❌ Variant B text must be 10–900 characters.")
+    if button_text_b and not 2 <= len(button_text_b) <= 32:
+        raise ctx.err("invalid", "❌ B বাটনের লেখা ২–৩২ অক্ষরের হতে হবে।", "❌ Variant B button label must be 2–32 characters.")
     try:
         bud, bidd = Decimal(budget), Decimal(bid)
         if not bud.is_finite() or bud != bud.to_integral_value():
@@ -484,7 +490,7 @@ async def ads_create(title: str = Form(...), text: str = Form(...), button_text:
         start = datetime.now(timezone.utc) + timedelta(hours=start_in_hours)
         is_admin = ctx.uid in __import__("config").ADMIN_IDS
         c = AdCampaign(advertiser_id=ctx.uid, title=title, text=text, media_file_id=file_id, media_type=media_type, button_text=button_text,
-                       button_url=url, button2_text=b2_text, button2_url=b2_url, status="active" if is_admin else "pending_review", budget=bud, pricing=pricing, bid=bidd,
+                       button_url=url, button2_text=b2_text, button2_url=b2_url, text_b=text_b or None, button_text_b=(button_text_b or None) if text_b else None, status="active" if is_admin else "pending_review", budget=bud, pricing=pricing, bid=bidd,
                        posts_per_day=posts_per_day, min_members=min_members, start_at=start, end_at=start + timedelta(days=days))
         ctx.session.add(c)
         await ctx.session.flush()
@@ -523,9 +529,20 @@ async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
                                       .order_by(AdPlacement.created_at.desc()).limit(500))).scalars().all()
     chans = {x.id: x for x in (await ctx.session.execute(select(AdChannel).where(
         AdChannel.id.in_({p.channel_id for p in rows} or {"-"})))).scalars().all()}
-    return {"campaign": _campaign_dto(c, rows), "series": _series(rows, min(max(days, 7), 60)),
+    dto = _campaign_dto(c, rows)
+    extra = {"variants": [], "roi": None, "filtered": {"total": 0, "by": {}}}
+    try:                                                     # smart extras must never break the campaign screen
+        from smart import fraud
+        from smart.ab import summarize
+        from smart.roi import roi
+        extra["variants"] = summarize(rows) if c.text_b else []
+        extra["roi"] = await roi(ctx.session, c, dto["stats"])
+        extra["filtered"] = await fraud.filtered_total(cid)
+    except Exception:
+        logger.exception("campaign extras")
+    return {"campaign": dto, "series": _series(rows, min(max(days, 7), 60)),
             "placements": [_placement_dto(p, ch=chans.get(p.channel_id), side="adv") for p in rows[:40]],
-            "preview": post_html(c).replace("<i>", "").replace("</i>", "")}
+            "preview": post_html(c).replace("<i>", "").replace("</i>", ""), **extra}
 
 
 @router.post("/ads/campaigns/{cid}/{action}")

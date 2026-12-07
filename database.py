@@ -96,6 +96,7 @@ class User(Base):
     level: Mapped[int] = mapped_column(Integer, default=1)
     language: Mapped[str] = mapped_column(String(5), default="en")
     notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    smart_tips: Mapped[bool] = mapped_column(Boolean, default=True)            # AI-written tips and reports; one tap to stop
 
     total_earned: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
     total_withdrawn: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
@@ -605,6 +606,8 @@ class AdCampaign(Base):
     bid: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))  # GRAM per 1,000 views or per click (gross, fee included)
     button_text: Mapped[str] = mapped_column(String(40))
     button_url: Mapped[str] = mapped_column(String(512))
+    text_b: Mapped[Optional[str]] = mapped_column(Text)                         # optional A/B variant: other wording, same budget
+    button_text_b: Mapped[Optional[str]] = mapped_column(String(40))
     button2_text: Mapped[Optional[str]] = mapped_column(String(40))            # optional second button (e.g. "Watch" next to "Subscribe")
     button2_url: Mapped[Optional[str]] = mapped_column(String(512))
     # pending_review / active / paused / stopped / finished / exhausted / rejected
@@ -637,6 +640,7 @@ class AdPlacement(Base):
     slot: Mapped[Optional[str]] = mapped_column(String(24))                     # "2026-11-20 09:00" owner-local posting time it fills
     billed_views: Mapped[int] = mapped_column(Integer, default=0)
     billed_clicks: Mapped[int] = mapped_column(Integer, default=0)
+    variant: Mapped[str] = mapped_column(String(1), default="a")              # A/B test arm shown in this post
     status: Mapped[str] = mapped_column(String(16), default="scheduled")
     scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
@@ -666,6 +670,8 @@ _AD_COLUMNS = [
     ("ad_placements", "billed_clicks", "INTEGER DEFAULT 0"),
 ]
 _AD_COLUMNS += [
+    ("users", "smart_tips", "BOOLEAN DEFAULT TRUE"), ("ad_campaigns", "text_b", "TEXT"), ("ad_campaigns", "button_text_b", "VARCHAR(40)"),
+    ("ad_placements", "variant", "VARCHAR(1) DEFAULT 'a'"),
     ("users", "country", "VARCHAR(2)"), ("users", "interests", "VARCHAR(255)"),
     ("users", "streak_days", "INTEGER DEFAULT 0"), ("users", "streak_last", "VARCHAR(10)"),
     ("campaigns", "target_langs", "VARCHAR(120)"), ("campaigns", "target_countries", "VARCHAR(120)"),
