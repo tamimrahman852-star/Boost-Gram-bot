@@ -67,7 +67,7 @@ ad marketplace (ads are posted in publishers' Telegram channels, billed per 1,00
 ## Smart layer: Gemini notifications, fraud filter, ROI, A/B tests, link-in-bio
 All free. New environment variables (all optional):
 
-* `GEMINI_API_KEY` (free: https://aistudio.google.com/apikey) and `GEMINI_MODEL` (default `gemini-2.0-flash`; change it if Google retires the name).
+* `GEMINI_API_KEY` (free: https://aistudio.google.com/apikey) (the key is all you need; `GEMINI_MODEL` is optional, and when it is empty or a model name is retired the bot tries the current free models in turn).
   Gemini only writes the WORDING of messages, once per (message type, language) per day and cached, so the free quota is plenty. No user data is
   sent to it: numbers are filled in locally via placeholders. If the key is missing or Gemini fails, built-in English and Bengali texts are used.
 * `SMART_NOTIFY` (default `1`), `SMART_SEND_HOUR_UTC` (default `12`), `SMART_SEND_PER_SECOND` (default `15`), `SMART_DORMANT_DAYS` (default `7`).

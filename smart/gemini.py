@@ -17,6 +17,14 @@ LANG_NAMES = {
     "hi": "Hindi", "id": "Indonesian", "ja": "Japanese", "kk": "Kazakh", "ko": "Korean", "my": "Burmese", "pt": "Portuguese",
     "ru": "Russian", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "uz": "Uzbek", "vi": "Vietnamese", "zh": "Chinese",
 }
+_good: list = []                                                # the model name that last worked
+_FALLBACK = ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
+
+
+def _MODELS():
+    return ([S.GEMINI_MODEL] if S.GEMINI_MODEL else []) + list(_FALLBACK)
+
+
 _lock = asyncio.Lock()
 _last = [0.0]
 _PH = re.compile(r"\{(\w+)\}")
@@ -30,19 +38,26 @@ async def _call(prompt: str) -> Optional[str]:
         if wait > 0:
             await asyncio.sleep(wait)
         _last[0] = time.monotonic()
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{S.GEMINI_MODEL}:generateContent"
     body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 300}}
-    try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
-            async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
-                if r.status != 200:
-                    logger.warning(f"gemini http {r.status}")
-                    return None
-                js = await r.json()
-        return (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
-    except Exception as e:                                      # network, quota, odd payload: never break a run
-        logger.warning(f"gemini failed: {type(e).__name__}")
-        return None
+    order = ([_good[0]] if _good else []) + [m for m in dict.fromkeys(_MODELS()) if not _good or m != _good[0]]
+    for model in order:                                         # only the key is required: if a model name was retired, try the next
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
+                async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
+                    if r.status in (400, 404) and model != order[-1]:
+                        continue                                # unknown / retired model name
+                    if r.status != 200:
+                        logger.warning(f"gemini http {r.status} ({model})")
+                        return None
+                    js = await r.json()
+            text = (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+            _good[:] = [model]
+            return text
+        except Exception as e:                                  # network, quota, odd payload: never break a run
+            logger.warning(f"gemini failed: {type(e).__name__}")
+            return None
+    return None
 
 
 def valid(text: Optional[str], allowed: Iterable[str]) -> bool:
