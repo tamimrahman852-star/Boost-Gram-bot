@@ -41,40 +41,49 @@ async def _call(prompt: str) -> Optional[str]:
             await asyncio.sleep(wait)
         _last[0] = time.monotonic()
     order = ([_good[0]] if _good else []) + [m for m in dict.fromkeys(_MODELS()) if not _good or m != _good[0]]
-    for model in order:                                         # only the key is required: if a model is retired or slow, try the next
-        body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 300}}
-        if "2.5" in model:
-            body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}      # short messages do not need "thinking" (faster, cheaper)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20, connect=8)) as s:
-                async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
-                    if r.status != 200:
-                        last_error[0] = f"HTTP {r.status} on {model}"
-                        if r.status in (400, 404) and model != order[-1]:
-                            continue                            # unknown / retired model name
-                        logger.warning(f"gemini http {r.status} ({model})")
-                        return None
-                    js = await r.json()
-            text = (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
-            if not text:
-                last_error[0] = f"empty reply from {model}"
+    for attempt in range(3):                                    # busy servers (503/429) usually recover within seconds
+        transient = False
+        for model in order:                                     # only the key is required: retired or busy model -> try the next
+            body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 300}}
+            if "2.5" in model:
+                body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}      # short messages do not need "thinking"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            try:
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20, connect=8)) as s:
+                    async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
+                        if r.status != 200:
+                            last_error[0] = f"HTTP {r.status} on {model}"
+                            if r.status in (429, 500, 502, 503, 504):
+                                transient = True                # Google is busy / quota burst: not our fault, try again
+                                continue
+                            if r.status in (400, 404) and model != order[-1]:
+                                continue                        # unknown / retired model name
+                            logger.warning(f"gemini http {r.status} ({model})")
+                            return None
+                        js = await r.json()
+                text = (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+                if not text:
+                    last_error[0] = f"empty reply from {model}"
+                    continue
+                _good[:] = [model]
+                last_error[0] = ""
+                return text
+            except aiohttp.ClientConnectorError:
+                last_error[0] = "cannot connect to Google (the server's network may block generativelanguage.googleapis.com)"
+                logger.warning("gemini: cannot connect")
+                return None
+            except asyncio.TimeoutError:
+                last_error[0] = f"timeout on {model} (no answer within 20s)"
+                transient = True
+                continue                                        # slow model: try the next one
+            except Exception as e:                              # odd payload etc.: never break a run
+                last_error[0] = f"{type(e).__name__} on {model}"
                 continue
-            _good[:] = [model]
-            last_error[0] = ""
-            return text
-        except aiohttp.ClientConnectorError:
-            last_error[0] = "cannot connect to Google (the server's network may block generativelanguage.googleapis.com)"
-            logger.warning("gemini: cannot connect")
-            return None
-        except asyncio.TimeoutError:
-            last_error[0] = f"timeout on {model} (no answer within 20s)"
-            logger.warning(f"gemini timeout ({model})")
-            continue                                            # slow model: try the next one
-        except Exception as e:                                  # odd payload etc.: never break a run
-            last_error[0] = f"{type(e).__name__} on {model}"
-            logger.warning(f"gemini failed: {type(e).__name__} ({model})")
-            continue
+        if not transient or attempt == 2:
+            break
+        await asyncio.sleep(4 * (attempt + 1))                  # 4s, then 8s
+    if last_error[0]:
+        logger.warning(f"gemini gave up: {last_error[0]}")
     return None
 
 

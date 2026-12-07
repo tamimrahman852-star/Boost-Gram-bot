@@ -82,6 +82,7 @@ async def push_go(query: CallbackQuery, bot: Bot):
 
 HINTS = {"400": "the key looks invalid or was copied wrongly", "403": "the key is not allowed (check that the Generative Language API is enabled for it)",
          "429": "free quota reached, try again later", "404": "no available model was found for this key",
+         "503": "Google's model servers are busy right now (temporary, not your key); try /gemini again in a few minutes",
          "timeout": "Google answered too slowly or the hosting network is slow/blocked toward Google", "cannot connect": "the hosting network cannot reach Google (firewall or region)"}
 
 
