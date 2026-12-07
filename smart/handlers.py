@@ -81,7 +81,8 @@ async def push_go(query: CallbackQuery, bot: Bot):
 
 
 HINTS = {"400": "the key looks invalid or was copied wrongly", "403": "the key is not allowed (check that the Generative Language API is enabled for it)",
-         "429": "free quota reached, try again later", "404": "no available model was found for this key"}
+         "429": "free quota reached, try again later", "404": "no available model was found for this key",
+         "timeout": "Google answered too slowly or the hosting network is slow/blocked toward Google", "cannot connect": "the hosting network cannot reach Google (firewall or region)"}
 
 
 @router.message(Command("gemini"))
@@ -96,7 +97,7 @@ async def gemini_status(message: Message):
     if r["ok"]:
         return await message.answer(f"✅ Gemini works.\nModel: {r['model']}\nSample: {r['sample']}")
     err = r["error"] or "unknown"
-    hint = next((v for k, v in HINTS.items() if f"HTTP {k}" in err), "")
+    hint = next((v for k, v in HINTS.items() if f"HTTP {k}" in err or k in err), "")
     await message.answer(f"❌ Gemini failed: {err}" + (f"\nLikely: {hint}" if hint else "") + "\nUntil it works the bot uses its built-in English/Bengali messages.")
 
 
