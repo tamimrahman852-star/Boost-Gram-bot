@@ -80,6 +80,26 @@ async def push_go(query: CallbackQuery, bot: Bot):
     await query.answer()
 
 
+HINTS = {"400": "the key looks invalid or was copied wrongly", "403": "the key is not allowed (check that the Generative Language API is enabled for it)",
+         "429": "free quota reached, try again later", "404": "no available model was found for this key"}
+
+
+@router.message(Command("gemini"))
+async def gemini_status(message: Message):
+    """Admin: is Gemini working right now?"""
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    if not S.GEMINI_API_KEY:
+        return await message.answer("❌ GEMINI_API_KEY is not set on the server. Add it and redeploy.")
+    await message.answer("⏳ Testing Gemini…")
+    r = await gemini.self_test()
+    if r["ok"]:
+        return await message.answer(f"✅ Gemini works.\nModel: {r['model']}\nSample: {r['sample']}")
+    err = r["error"] or "unknown"
+    hint = next((v for k, v in HINTS.items() if f"HTTP {k}" in err), "")
+    await message.answer(f"❌ Gemini failed: {err}" + (f"\nLikely: {hint}" if hint else "") + "\nUntil it works the bot uses its built-in English/Bengali messages.")
+
+
 @router.message(Command("digest"))
 async def digest_now(message: Message, bot: Bot):
     """Admin: run today's smart digest right now (same rules and caps as the daily run)."""

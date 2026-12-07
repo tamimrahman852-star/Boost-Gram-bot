@@ -17,6 +17,7 @@ LANG_NAMES = {
     "hi": "Hindi", "id": "Indonesian", "ja": "Japanese", "kk": "Kazakh", "ko": "Korean", "my": "Burmese", "pt": "Portuguese",
     "ru": "Russian", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "uz": "Uzbek", "vi": "Vietnamese", "zh": "Chinese",
 }
+last_error = [""]                                             # why the last call failed (shown by /gemini)
 _good: list = []                                                # the model name that last worked
 _FALLBACK = ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
 
@@ -32,6 +33,7 @@ _PH = re.compile(r"\{(\w+)\}")
 
 async def _call(prompt: str) -> Optional[str]:
     if not S.GEMINI_API_KEY:
+        last_error[0] = "GEMINI_API_KEY is not set"
         return None
     async with _lock:                                           # ~12 requests a minute, inside the free quota
         wait = 5.0 - (time.monotonic() - _last[0])
@@ -45,16 +47,19 @@ async def _call(prompt: str) -> Optional[str]:
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
                 async with s.post(url, json=body, headers={"x-goog-api-key": S.GEMINI_API_KEY}) as r:
-                    if r.status in (400, 404) and model != order[-1]:
-                        continue                                # unknown / retired model name
                     if r.status != 200:
+                        last_error[0] = f"HTTP {r.status} on {model}"
+                        if r.status in (400, 404) and model != order[-1]:
+                            continue                            # unknown / retired model name
                         logger.warning(f"gemini http {r.status} ({model})")
                         return None
                     js = await r.json()
             text = (js["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
             _good[:] = [model]
+            last_error[0] = ""
             return text
         except Exception as e:                                  # network, quota, odd payload: never break a run
+            last_error[0] = f"{type(e).__name__} (network or unexpected reply)"
             logger.warning(f"gemini failed: {type(e).__name__}")
             return None
     return None
@@ -96,3 +101,9 @@ async def template(kind: str, lang: str, brief: str, allowed: Iterable[str]) -> 
     except Exception:
         pass
     return text
+
+
+async def self_test() -> dict:
+    """Used by the admin command /gemini: one tiny real call, and a plain-language reason when it fails."""
+    text = await _call("Write one short friendly sentence in Bengali welcoming a new creator. Output only the sentence.")
+    return {"ok": bool(text), "model": _good[0] if _good else None, "sample": text, "error": last_error[0]}
