@@ -34,6 +34,14 @@ KINDS = {
         brief="Gently tell a creator that their channel did not grow in the last 7 days and suggest trying a fresh ad or a new video.",
         en="📊 {name} did not grow in the last 7 days. A fresh video or a small ad test can help. Want to try?",
         bn="📊 গত ৭ দিনে {name}-এর গ্রোথ হয়নি। নতুন ভিডিও বা ছোট একটি বিজ্ঞাপন টেস্ট কাজে দিতে পারে। চেষ্টা করবেন?"),
+    "ad_lowctr": dict(allowed=("title", "ctr"), tab="ads", cool=3,
+        brief="Tell an advertiser that one of their ads gets few clicks and suggest testing a second wording or a clearer button.",
+        en="📉 Your ad “{title}” has a {ctr}% click rate. Try a second wording (A/B test) or a clearer button.",
+        bn="📉 আপনার বিজ্ঞাপন “{title}”-এর ক্লিক রেট {ctr}%। দ্বিতীয় লেখা (A/B টেস্ট) বা আরও স্পষ্ট বাটন চেষ্টা করুন।"),
+    "ad_nodelivery": dict(allowed=("title",), tab="ads", cool=3,
+        brief="Tell an advertiser that their ad has not been posted yet and that a higher bid helps it get chosen.",
+        en="⏳ Your ad “{title}” has not been posted yet. A higher bid helps it get picked.",
+        bn="⏳ আপনার বিজ্ঞাপন “{title}” এখনো পোস্ট হয়নি। বিড বাড়ালে এটি বাছাই হওয়ার সম্ভাবনা বাড়ে।"),
     "welcome0": dict(allowed=("name",), tab="social", cool=30,
         brief="Welcome a new user and explain they can paste their YouTube, Facebook or Instagram link under Profile > Connected accounts to track clicks and growth.",
         en="👋 Welcome {name}! Paste your YouTube, Facebook or Instagram link in Profile → Connected accounts to track clicks and growth.",
@@ -120,10 +128,22 @@ async def _signals(s, now: datetime) -> dict:
     from ads import remaining
     from social.models import SocialLink, SocialLinkDay, SocialLinkSnapshot
     sig: dict = {}
+    from database import AdPlacement
+    from smart.optimizer import advise
+    agg = {cid: (int(n), int(v), int(k)) for cid, n, v, k in (await s.execute(select(
+        AdPlacement.campaign_id, func.count(AdPlacement.id), func.coalesce(func.sum(AdPlacement.views), 0), func.coalesce(func.sum(AdPlacement.clicks), 0)
+    ).where(AdPlacement.status.in_(("posted", "completed"))).group_by(AdPlacement.campaign_id))).all()}
     for c in (await s.execute(select(AdCampaign).where(AdCampaign.status == "active", AdCampaign.budget > 0))).scalars().all():
         pct = int(remaining(c) / c.budget * 100)
         if pct <= 20:
             sig.setdefault(c.advertiser_id, {})["low_budget"] = {"title": c.title[:40], "pct": pct}
+        n_, v_, k_ = agg.get(c.id, (0, 0, 0))
+        ctr = round(k_ / v_ * 100, 2) if v_ else 0
+        tips = advise(c, {"posts": n_, "views": v_, "ctr": ctr}, now)
+        if "no_delivery" in tips:
+            sig.setdefault(c.advertiser_id, {})["ad_tip"] = ("ad_nodelivery", {"title": c.title[:40]})
+        elif "low_ctr" in tips:
+            sig.setdefault(c.advertiser_id, {})["ad_tip"] = ("ad_lowctr", {"title": c.title[:40], "ctr": ctr})
     links = (await s.execute(select(SocialLink.id, SocialLink.user_id, SocialLink.name).where(SocialLink.has_stats == 1).limit(50000))).all()
     if not links:
         return sig
@@ -161,6 +181,8 @@ def _pick(u, sig: dict, now: datetime):
     g = sig.get("low_budget")
     if g:
         return "budget_low", g
+    if sig.get("ad_tip"):
+        return sig["ad_tip"]
     g = sig.get("growth")
     if g and u.id % 7 == now.weekday():
         if g["stalled"]:
@@ -214,6 +236,10 @@ async def run_digest(bot: Bot, now: Optional[datetime] = None) -> dict:
             out[{"ok": "sent", "blocked": "blocked"}.get(res, "failed")] += 1
             await asyncio.sleep(1 / S.SEND_PER_SECOND)
     logger.info(f"smart digest: {out}")
+    try:
+        await redis_client.set("smart:last", json.dumps({**out, "at": now.isoformat(timespec="minutes")}), ex=86400 * 14)
+    except Exception:
+        pass
     return out
 
 

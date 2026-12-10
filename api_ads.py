@@ -93,12 +93,21 @@ def _placement_dto(p: AdPlacement, ch: Optional[AdChannel] = None, c: Optional[A
     return d
 
 
+def _quality(ch: AdChannel, rows) -> dict:
+    try:
+        from smart.quality import score
+        return score(ch.members, ch.strikes, rows)
+    except Exception:
+        return {"score": None, "posts": 0, "flags": []}
+
+
 def _channel_dto(ch: AdChannel, rows) -> dict:
     return {
         "id": ch.id, "title": ch.title, "username": ch.username, "members": ch.members, "status": ch.status,
         "pause_reason": ch.pause_reason, "tz_offset": ch.tz_offset_min, "slots": parse_slots(ch.slots),
         "lifetime": ch.post_lifetime_hours, "auto_delete": ch.auto_delete, "strikes": ch.strikes, "total_posts": ch.total_posts,
         "earned": num(ch.total_earned), "stats": _stats(rows), "created_at": iso(ch.created_at),
+        "quality": _quality(ch, rows),
     }
 
 
@@ -522,6 +531,25 @@ async def _own_campaign(ctx: Ctx, cid: str, lock: bool = False) -> AdCampaign:
     return c
 
 
+@router.get("/ads/best-times")
+async def ads_best_times(ctx: Ctx = Depends(auth)):
+    """Best posting hours (UTC) from real platform results; only once there is enough data."""
+    from smart.besttime import best_hours
+    return await best_hours(ctx.session)
+
+
+@router.post("/ads/ai-copy")
+async def ads_ai_copy(body: dict = Body(...), ctx: Ctx = Depends(auth)):
+    """Gemini drafts ad wording from the advertiser's own description (max 10 a day)."""
+    from smart import adwriter
+    brief = " ".join(str(body.get("brief") or "").split())
+    if not 10 <= len(brief) <= 300:
+        raise ctx.err("invalid", "❌ ১০–৩০০ অক্ষরে আপনার চ্যানেল বা ভিডিও সম্পর্কে লিখুন।", "❌ Describe your channel or video in 10–300 characters.")
+    if not await adwriter.allowed(ctx.uid):
+        raise ctx.err("limit", "❌ আজকের AI সীমা শেষ। কাল আবার চেষ্টা করুন।", "❌ Daily AI limit reached. Try again tomorrow.", 429)
+    return await adwriter.write(brief, str(body.get("goal") or "visit"), ctx.lang)
+
+
 @router.get("/ads/campaigns/{cid}")
 async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
     c = await _own_campaign(ctx, cid)
@@ -530,7 +558,7 @@ async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
     chans = {x.id: x for x in (await ctx.session.execute(select(AdChannel).where(
         AdChannel.id.in_({p.channel_id for p in rows} or {"-"})))).scalars().all()}
     dto = _campaign_dto(c, rows)
-    extra = {"variants": [], "roi": None, "filtered": {"total": 0, "by": {}}}
+    extra = {"variants": [], "roi": None, "filtered": {"total": 0, "by": {}}, "tips": []}
     try:                                                     # smart extras must never break the campaign screen
         from smart import fraud
         from smart.ab import summarize
@@ -538,6 +566,8 @@ async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
         extra["variants"] = summarize(rows) if c.text_b else []
         extra["roi"] = await roi(ctx.session, c, dto["stats"])
         extra["filtered"] = await fraud.filtered_total(cid)
+        from smart.optimizer import advise
+        extra["tips"] = advise(c, dto["stats"])
     except Exception:
         logger.exception("campaign extras")
     return {"campaign": dto, "series": _series(rows, min(max(days, 7), 60)),

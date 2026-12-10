@@ -31,7 +31,7 @@ _last = [0.0]
 _PH = re.compile(r"\{(\w+)\}")
 
 
-async def _call(prompt: str) -> Optional[str]:
+async def _call(prompt: str, max_tokens: int = 300) -> Optional[str]:
     if not S.GEMINI_API_KEY:
         last_error[0] = "GEMINI_API_KEY is not set"
         return None
@@ -44,7 +44,7 @@ async def _call(prompt: str) -> Optional[str]:
     for attempt in range(3):                                    # busy servers (503/429) usually recover within seconds
         transient = False
         for model in order:                                     # only the key is required: retired or busy model -> try the next
-            body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.6, "maxOutputTokens": 300}}
+            body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": max_tokens}}
             if "2.5" in model:
                 body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}      # short messages do not need "thinking"
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"

@@ -102,6 +102,14 @@ async def gemini_status(message: Message):
     await message.answer(f"❌ Gemini failed: {err}" + (f"\nLikely: {hint}" if hint else "") + "\nUntil it works the bot uses its built-in English/Bengali messages.")
 
 
+@router.message(Command("owner"))
+async def owner_stats(message: Message, session):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    from smart.owner import snapshot
+    await message.answer(await snapshot(session))
+
+
 @router.message(Command("digest"))
 async def digest_now(message: Message, bot: Bot):
     """Admin: run today's smart digest right now (same rules and caps as the daily run)."""

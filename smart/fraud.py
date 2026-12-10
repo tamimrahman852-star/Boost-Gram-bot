@@ -40,6 +40,8 @@ async def record(cid: str, reason: str) -> None:
     try:
         day = datetime.now(timezone.utc).date().isoformat()
         await redis_client.hincrby(f"fr:blk:{cid}", f"{day}:{reason}", 1)
+        await redis_client.incr(f"fr:day:{day}")
+        await redis_client.expire(f"fr:day:{day}", 86400 * 3)
         await redis_client.expire(f"fr:blk:{cid}", 86400 * 45)
     except Exception:
         pass

@@ -104,6 +104,54 @@ class SocialBio(Base):
     slug: Mapped[str] = mapped_column(String(12), unique=True, index=True)
     title: Mapped[str] = mapped_column(String(80), default="")
     enabled: Mapped[bool] = mapped_column(Integer, default=1)
+    theme: Mapped[str] = mapped_column(String(12), default="auto")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SocialWatch(Base):
+    """A public YouTube channel a user follows to compare growth (public numbers through the official API only)."""
+    __tablename__ = "social_watch"
+    __table_args__ = (UniqueConstraint("user_id", "external_id", name="uq_watch_user_channel"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    external_id: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(255))
+    url: Mapped[str] = mapped_column(String(500))
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SocialWatchSnapshot(Base):
+    __tablename__ = "social_watch_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    watch_id: Mapped[str] = mapped_column(String(36), ForeignKey("social_watch.id", ondelete="CASCADE"), index=True)
+    day: Mapped[str] = mapped_column(String(10))
+    followers: Mapped[int] = mapped_column(Integer, default=0)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SocialCollab(Base):
+    """Opt-in to be matched with similar creators. Nothing about the person is shown until BOTH sides accept an intro."""
+    __tablename__ = "social_collab"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), primary_key=True)
+    link_id: Mapped[str] = mapped_column(String(36))
+    niche: Mapped[str] = mapped_column(String(24))
+    slug: Mapped[str] = mapped_column(String(10), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SocialCollabReq(Base):
+    __tablename__ = "social_collab_req"
+    __table_args__ = (UniqueConstraint("from_uid", "to_uid", name="uq_collab_pair"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    from_uid: Mapped[int] = mapped_column(BigInteger, index=True)
+    to_uid: Mapped[int] = mapped_column(BigInteger, index=True)
+    status: Mapped[str] = mapped_column(String(10), default="pending")     # pending | accepted | declined
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -111,4 +159,11 @@ async def ensure_social_tables():
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(
             c, tables=[SocialAccount.__table__, SocialSnapshot.__table__, SocialLink.__table__,
-                       SocialLinkSnapshot.__table__, SocialLinkDay.__table__, SocialBio.__table__], checkfirst=True))
+                       SocialLinkSnapshot.__table__, SocialLinkDay.__table__, SocialBio.__table__, SocialWatch.__table__,
+                       SocialWatchSnapshot.__table__, SocialCollab.__table__, SocialCollabReq.__table__], checkfirst=True))
+    from sqlalchemy import text as _t
+    try:                                                       # theme column added after the bio table first shipped
+        async with engine.begin() as conn:
+            await conn.execute(_t("ALTER TABLE social_bios ADD COLUMN IF NOT EXISTS theme VARCHAR(12) DEFAULT 'auto'" if engine.dialect.name == "postgresql" else "ALTER TABLE social_bios ADD COLUMN theme VARCHAR(12) DEFAULT 'auto'"))
+    except Exception:
+        pass
