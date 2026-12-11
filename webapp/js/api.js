@@ -85,6 +85,27 @@ const real = {
   socialLinkRemove: (id) => req("POST", `/social/links/${id}/remove`),
   socialBio: () => req("GET", "/social/bio"),
   socialBioSet: (o) => req("POST", "/social/bio", o),
+  // marketplace (prices are computed on the server)
+  marketHome: () => req("GET", "/market/home"),
+  marketLegal: () => req("GET", "/market/legal"),
+  marketProducts: (p) => req("GET", "/market/products" + qs(p || {})),
+  marketProduct: (id) => req("GET", `/market/products/${id}`),
+  marketMyProducts: () => req("GET", "/market/my/products"),
+  marketCreate: (b) => req("POST", "/market/products", b),
+  marketUpdate: (id, b) => req("POST", `/market/products/${id}`, b),
+  marketStatus: (id, status) => req("POST", `/market/products/${id}/status`, { status }),
+  marketBuy: (id) => req("POST", `/market/products/${id}/buy`),
+  marketPremiumBuy: (plan) => req("POST", "/market/premium/buy", { plan }),
+  marketOrders: (role) => req("GET", "/market/orders" + qs({ role })),
+  marketOrder: (id) => req("GET", `/market/orders/${id}`),
+  marketDeliver: (id, b) => req("POST", `/market/orders/${id}/deliver`, b),
+  marketConfirm: (id) => req("POST", `/market/orders/${id}/confirm`),
+  marketDispute: (id, reason) => req("POST", `/market/orders/${id}/dispute`, { reason }),
+  marketAdminConfig: () => req("GET", "/market/admin/config"),
+  marketAdminSet: (key, value) => req("POST", "/market/admin/config", { key, value }),
+  marketAdminDisputes: () => req("GET", "/market/admin/disputes"),
+  marketAdminResolve: (order_id, action) => req("POST", "/market/admin/resolve", { order_id, action }),
+  marketAdminEvents: () => req("GET", "/market/admin/events"),
 };
 
 // Demo mode (outside Telegram): small in-browser stand-in so the screen can be designed without a backend.
@@ -108,6 +129,9 @@ const demoSocial = (() => {
     socialLinkRefresh: async () => ({ ok: true, ...(await demoSocial.socialLinkAnalytics()) }),
     socialLinkRemove: async () => ({ ok: true }),
     socialBio: async () => ({ enabled: true, title: "My links", url: "https://example.com/b/demo1234" }),
+    marketHome: async () => ({ admin: false, categories: ["templates", "ebooks", "graphics", "other"], balance: 0, premium: { active: false }, monthly: { price: 500, list_price: 500, discount_pct: 0, days: 30 }, yearly: { price: 4200, list_price: 6000, discount_pct: 30, days: 365 } }),
+    marketLegal: async () => ({ terms: [["Demo", "Demo mode"]], privacy: [["Demo", "Demo mode"]] }),
+    marketProducts: async () => ({ items: [], more: false }), marketMyProducts: async () => ({ items: [] }), marketOrders: async () => ({ items: [] }),
     socialBioSet: async (o) => ({ enabled: o.enabled ?? true, title: o.title ?? "My links", url: "https://example.com/b/demo1234" }),
   };
 })();

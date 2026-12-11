@@ -5,6 +5,7 @@ import { S, levelProgress, levelEmoji } from "../state.js";
 import { haptic, openLink, store } from "../tg.js";
 import { userAvatar } from "./home.js";
 import { cardTitle as socialTitle, cardSub as socialSub } from "./social.js";
+import { cardTitle as marketTitle, cardSub as marketSub } from "./market.js";
 import { switchRow } from "./promote.js";
 import { applyTheme, getTheme, rerender } from "../app.js";
 
@@ -39,6 +40,7 @@ export async function render({ root, push }) {
   root.append(h("div", { class: "section" }, h("div", { class: "head" }, h("div", { class: "h2" }, t("me.settings"))),
     h("div", { class: "col" },
       h("div", { class: "card tap flat", onclick: () => push("social") }, h("div", { class: "row" }, h("div", { class: "ico g1" }, icon("trend", 19)), h("div", { class: "grow" }, h("div", { class: "h3" }, socialTitle()), h("div", { class: "small muted" }, socialSub())), icon("chevR", 18))),
+      h("div", { class: "card tap flat", onclick: () => push("market") }, h("div", { class: "row" }, h("div", { class: "ico g1" }, icon("gift", 19)), h("div", { class: "grow" }, h("div", { class: "h3" }, marketTitle()), h("div", { class: "small muted" }, marketSub())), icon("chevR", 18))),
       h("div", { class: "card tap flat", onclick: () => push("perks") }, h("div", { class: "row" }, h("div", { class: "ico g2" }, icon("sparkles", 19)), h("div", { class: "grow" }, h("div", { class: "h3" }, t("perk.title")), h("div", { class: "small muted" }, t("perk.sub"))))),
       h("div", { class: "card tap flat", onclick: () => audienceSheet() }, h("div", { class: "row" }, h("div", { class: "ico g5" }, icon("user", 19)), h("div", { class: "grow" }, h("div", { class: "h3" }, t("aud.title")), h("div", { class: "small muted" }, t("aud.sub"))))),
       h("div", { class: "card tap flat", onclick: () => langSheet() }, h("div", { class: "row" }, h("div", { class: "ico g5" }, icon("globe", 19)), h("div", { class: "grow" }, h("div", { class: "h3" }, t("me.language")), h("div", { class: "small muted" }, S.config.langs[u.language] || u.language)), icon("chevR", 18))),

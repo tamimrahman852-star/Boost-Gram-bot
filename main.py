@@ -37,6 +37,9 @@ from handlers.broadcast import router as broadcast_router
 from handlers.ads import router as ads_router
 from ads import ads_worker, migrate_ads_buttons, migrate_ads_v2
 from smart.handlers import router as smart_router
+from market.handlers import router as market_router
+from market.models import ensure_market_tables
+from market.worker import market_worker
 from smart.worker import smart_worker
 from ton import ton_worker
 from social import settings as social_settings
@@ -110,6 +113,10 @@ async def main():
     except Exception as e:
         logger.warning(f"social tables skipped: {e}")
     try:
+        await ensure_market_tables()
+    except Exception as e:
+        logger.warning(f"market tables skipped: {e}")
+    try:
         await migrate_ads_buttons()
     except Exception as e:
         logger.warning(f"ads button columns skipped: {e}")
@@ -134,6 +141,7 @@ async def main():
 
     # Routers registration
     dp.include_router(smart_router)
+    dp.include_router(market_router)  # marketplace: only its own payloads/callbacks/texts, registered before the older routers
     dp.include_router(start_router)
     dp.include_router(cabinet_router)
     dp.include_router(earnings_router)
@@ -170,6 +178,7 @@ async def main():
     # Start background retention worker
     worker_task = asyncio.create_task(retention_worker(bot))  # noqa: F841 (keep reference)
     ton_task = asyncio.create_task(ton_worker(bot))  # noqa: F841 (TON deposits)
+    market_task = asyncio.create_task(market_worker(bot))  # noqa: F841 (subscription expiry/reminders, escrow auto-release)
     smart_task = asyncio.create_task(smart_worker(bot))  # noqa: F841 (useful daily nudges, Gemini-written)
     ads_task = asyncio.create_task(ads_worker(bot))  # noqa: F841 (channel-monetization scheduler)
     if social_settings.LINKS_ENABLED:

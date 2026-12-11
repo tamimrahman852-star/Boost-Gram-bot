@@ -22,6 +22,7 @@ def main_menu(lang: str) -> ReplyKeyboardMarkup:
         KeyboardButton(text=t(lang, "menu_links")),
         KeyboardButton(text=t(lang, "menu_instruction")),
     )
+    b.row(KeyboardButton(text="🛍 Marketplace"), KeyboardButton(text="⭐ Premium Seller"))   # marketplace (added; rows above unchanged)
     return b.as_markup(resize_keyboard=True, is_persistent=True)
 
 
