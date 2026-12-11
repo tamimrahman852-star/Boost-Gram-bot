@@ -11,7 +11,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import (CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, LabeledPrice, Message, PreCheckoutQuery,
+from aiogram.types import (CallbackQuery, InputMediaPhoto, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, LabeledPrice, Message, PreCheckoutQuery,
                            WebAppInfo)
 from sqlalchemy import func, select
 
@@ -20,7 +20,7 @@ from database import AsyncSessionLocal, User
 from helpers import esc
 from i18n import L
 from market import cfg, legal, pricing, service as svc
-from market.models import MkEvent, MkLedger, MkOrder, MkProduct, MkSubscription
+from market.models import MkEvent, MkLedger, MkMedia, MkOrder, MkProduct, MkSubscription
 
 router = Router()
 BTN_MARKET, BTN_PREMIUM = "🛍 Marketplace", "⭐ Premium Seller"
@@ -181,9 +181,19 @@ async def product_screen(target, session, uid: int, pid: str):
         return await _send_or_edit(target, L(lang, "এই পণ্যটি এখন পাওয়া যাচ্ছে না।", "This product is not available."), Kb(inline_keyboard=[[Btn(text="⬅️", callback_data="mk:b:all:0")]]))
     text = (f"🛍 <b>{esc(p.title)}</b>\n{esc(p.category)} · ⭐ {p.price_stars:,} · {L(lang, 'বিক্রি', 'sold')} {p.sales}\n\n{esc(p.description)}\n\n"
             + L(lang, "🔒 পেমেন্ট এসক্রোতে থাকে; আপনি ডেলিভারি নিশ্চিত করলে সেলার পান।", "🔒 Payment is held in escrow until you confirm delivery."))
-    rows = [[Btn(text=L(lang, f"🛒 কিনুন · {p.price_stars:,}⭐", f"🛒 Buy · {p.price_stars:,}⭐"), callback_data=f"mk:buy:{p.id}")] if p.seller_id != uid else
-            [Btn(text=L(lang, "এটি আপনার পণ্য", "This is your product"), callback_data="mk:noop")],
-            [Btn(text="⬅️", callback_data="mk:b:all:0")]]
+    media = (await svc.media_for(session, [p.id])).get(p.id, [])
+    rows = []
+    if media:
+        ni, nv = sum(m.kind == "image" for m in media), sum(m.kind == "video" for m in media)
+        rows.append([Btn(text=L(lang, f"🖼 দেখুন ({ni} ছবি" + (", ১ ভিডিও" if nv else "") + ")", f"🖼 Preview ({ni} photo{'s' if ni != 1 else ''}" + (", 1 video" if nv else "") + ")"), callback_data=f"mk:med:{p.id}")])
+    links = [Btn(text=L(lang, "🔗 প্রোডাক্ট পেজ", "🔗 Product page"), url=p.product_url)] if p.product_url else []
+    links += [Btn(text=L(lang, "▶️ লাইভ ডেমো", "▶️ Live demo"), url=p.demo_url)] if p.demo_url else []
+    if links:
+        rows.append(links)
+        text += L(lang, "\n\n⚠️ বাইরের লিংক সেলারের; নিজের ঝুঁকিতে খুলুন।", "\n\n⚠️ Links are provided by the seller; open them at your own risk.")
+    rows += [[Btn(text=L(lang, f"🛒 কিনুন · {p.price_stars:,}⭐", f"🛒 Buy · {p.price_stars:,}⭐"), callback_data=f"mk:buy:{p.id}")] if p.seller_id != uid else
+             [Btn(text=L(lang, "এটি আপনার পণ্য", "This is your product"), callback_data="mk:noop")],
+             [Btn(text="⬅️", callback_data="mk:b:all:0")]]
     await _send_or_edit(target, text, Kb(inline_keyboard=rows))
 
 
@@ -413,7 +423,7 @@ async def add_product_step(message: Message, session, state: FSMContext):
             await session.rollback()
             return await message.answer("❌ " + L(lang, e.bn, e.en) + L(lang, "\nআবার লিংক পাঠান বা <code>-</code> লিখুন।", "\nSend the link again or <code>-</code> to skip."), parse_mode=ParseMode.HTML)
         await state.clear()
-        await message.answer(L(lang, f"✅ পণ্য যোগ হয়েছে: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nএটি এখন মার্কেটপ্লেসে দেখা যাবে।", f"✅ Product added: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nIt is now visible in the marketplace."),
+        await message.answer(L(lang, f"✅ পণ্য যোগ হয়েছে: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nএটি এখন মার্কেটপ্লেসে দেখা যাবে।\n🖼 ক্রেতার প্রিভিউয়ের জন্য মিনি অ্যাপে ছবি, ভিডিও ও ডেমো লিংক যোগ করুন।", f"✅ Product added: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nIt is now visible in the marketplace.\n🖼 Add photos, a video and demo links in the Mini App so buyers can preview it."),
                              parse_mode=ParseMode.HTML, reply_markup=Kb(inline_keyboard=[[Btn(text=L(lang, "🏪 আমার পণ্য", "🏪 My Products"), callback_data="mk:mine:0"), Btn(text=L(lang, "➕ আরেকটি", "➕ Another"), callback_data="mk:add")]]))
 
 
@@ -580,6 +590,19 @@ async def callbacks(query: CallbackQuery, session, state: FSMContext, bot: Bot):
             await browse_screen(query, session, uid, parts[2], int(parts[3]))
         elif act == "p":
             await product_screen(query, session, uid, parts[2])
+        elif act == "med":
+            p = await session.get(MkProduct, parts[2])
+            if not p or p.status != "active" or not await svc.is_premium(session, p.seller_id):
+                return await query.answer(L(lang, "পাওয়া যায়নি।", "Not available."), show_alert=True)
+            ms = (await svc.media_for(session, [p.id])).get(p.id, [])
+            imgs = [m for m in ms if m.kind == "image"][:3]
+            vid = next((m for m in ms if m.kind == "video"), None)
+            if len(imgs) == 1:
+                await bot.send_photo(uid, imgs[0].tg_file_id, caption=p.title[:200])
+            elif imgs:
+                await bot.send_media_group(uid, [InputMediaPhoto(media=m.tg_file_id, caption=(p.title[:200] if i == 0 else None)) for i, m in enumerate(imgs)])
+            if vid:
+                await (bot.send_video(uid, vid.tg_file_id) if vid.tg_kind == "video" else bot.send_animation(uid, vid.tg_file_id))
         elif act == "buy":
             await send_order_invoice(bot, query.message.chat.id, session, uid, parts[2])
         elif act == "prem":
@@ -639,7 +662,8 @@ async def callbacks(query: CallbackQuery, session, state: FSMContext, bot: Bot):
                 return await query.answer("Not found", show_alert=True)
             tog = ("paused", L(lang, "⏸ বিরতি", "⏸ Pause")) if p.status == "active" else ("active", L(lang, "▶️ চালু", "▶️ Activate"))
             await _send_or_edit(query, f"🏷 <b>{esc(p.title)}</b>\n⭐ {p.price_stars:,} · {esc(p.category)} · {p.status}\n{L(lang, 'বিক্রি', 'sold')}: {p.sales}",
-                                Kb(inline_keyboard=[[Btn(text=tog[1], callback_data=f"mk:ps:{p.id}:{tog[0]}"), Btn(text=L(lang, "🗑 সরান", "🗑 Remove"), callback_data=f"mk:ps:{p.id}:removed")], [Btn(text="⬅️", callback_data="mk:mine:0")]]))
+                                Kb(inline_keyboard=[[Btn(text=tog[1], callback_data=f"mk:ps:{p.id}:{tog[0]}"), Btn(text=L(lang, "🗑 সরান", "🗑 Remove"), callback_data=f"mk:ps:{p.id}:removed")]]
+                                                + ([[_app_btn(lang, label=L(lang, "🖼 ছবি/ভিডিও/লিংক যোগ (মিনি অ্যাপ)", "🖼 Photos, video & links (Mini App)"))]] if _app_btn(lang) else []) + [[Btn(text="⬅️", callback_data="mk:mine:0")]]))
         elif act == "ps":
             await svc.set_product_status(session, uid, parts[2], parts[3])
             await session.commit()

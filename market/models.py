@@ -88,10 +88,25 @@ class MkProduct(Base):
     price_stars: Mapped[int] = mapped_column(Integer)
     delivery_notes: Mapped[str] = mapped_column(Text, default="")         # private: shown to the buyer only after delivery
     delivery_ref: Mapped[str] = mapped_column(String(500), default="")    # private link / reference
+    product_url: Mapped[str] = mapped_column(String(500), default="")     # PUBLIC page of the product (buyers can open it before buying)
+    demo_url: Mapped[str] = mapped_column(String(500), default="")        # PUBLIC live demo link
     status: Mapped[str] = mapped_column(String(10), default="active")     # active | paused | removed
     sales: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class MkMedia(Base):
+    """Preview media of a product: up to 3 images and 1 video. The bytes live in Telegram (file_id); we only keep the reference."""
+    __tablename__ = "mk_media"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    seller_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    product_id: Mapped[Optional[str]] = mapped_column(String(36), index=True)      # NULL until the product is saved
+    kind: Mapped[str] = mapped_column(String(8))                                    # image | video
+    tg_file_id: Mapped[str] = mapped_column(String(256))
+    tg_kind: Mapped[str] = mapped_column(String(10))                                # photo | video | animation
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
 class MkOrder(Base):
@@ -144,9 +159,17 @@ class MkAttribution(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-TABLES = [MkConfig, MkAdminAudit, MkEvent, MkUserDiscount, MkSubscription, MkProduct, MkOrder, MkLedger, MkAttribution]
+TABLES = [MkConfig, MkAdminAudit, MkEvent, MkUserDiscount, MkSubscription, MkProduct, MkMedia, MkOrder, MkLedger, MkAttribution]
 
 
 async def ensure_market_tables():
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in TABLES], checkfirst=True))
+    from sqlalchemy import text as _t                                    # columns added after mk_product first shipped
+    for col in ("product_url", "demo_url"):
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(_t(f"ALTER TABLE mk_product ADD COLUMN IF NOT EXISTS {col} VARCHAR(500) NOT NULL DEFAULT ''" if engine.dialect.name == "postgresql"
+                                      else f"ALTER TABLE mk_product ADD COLUMN {col} VARCHAR(500) NOT NULL DEFAULT ''"))
+        except Exception:
+            pass

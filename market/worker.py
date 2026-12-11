@@ -61,6 +61,7 @@ async def run_once(bot: Bot) -> dict:
             await _say(bot, o.buyer_id, L(bl, f"✅ অর্ডার #{o.id[:8]} এর পর্যালোচনার সময় শেষ, পেমেন্ট সেলারকে ছাড়া হয়েছে।", f"✅ Review period for order #{o.id[:8]} ended; the payment was released to the seller."))
             await _say(bot, o.seller_id, L(sl, f"✅ অর্ডার সম্পন্ন: {esc(o.title_snap)}। +{o.seller_stars:,}⭐ আপনার ব্যালেন্সে।", f"✅ Order completed: {esc(o.title_snap)}. +{o.seller_stars:,}⭐ added to your balance."))
         out["cancelled"] = await svc.cancel_stale(s)
+        await svc.purge_orphan_media(s)
         await s.commit()
     return out
 

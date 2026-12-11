@@ -1,12 +1,12 @@
 """Mini App API for the marketplace (mounted from web.py). Prices are always computed here; the client only names a plan or a product."""
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, File, Response, UploadFile
 from sqlalchemy import func, select
 
 from api import Ctx, auth, get_bot
 from config import ADMIN_IDS, logger
 from database import User
-from market import cfg, legal, pricing, service as svc
-from market.models import MkAdminAudit, MkEvent, MkOrder, MkProduct
+from market import cfg, legal, media as mmedia, pricing, service as svc
+from market.models import MkAdminAudit, MkEvent, MkMedia, MkOrder, MkProduct
 
 router = APIRouter(prefix="/api/market")
 
@@ -20,9 +20,17 @@ def _admin(ctx: Ctx):
         raise ctx.err("forbidden", "অনুমতি নেই।", "Not allowed", 403)
 
 
-def _prod(p: MkProduct, uid: int, full: bool = False) -> dict:
+def _media_dto(m: MkMedia) -> dict:
+    return {"id": m.id, "kind": m.kind, "url": mmedia.url(m.id)}
+
+
+def _prod(p: MkProduct, uid: int, full: bool = False, media=None) -> dict:
+    media = media or []
     d = {"id": p.id, "title": p.title, "category": p.category, "price": p.price_stars, "sales": p.sales, "mine": p.seller_id == uid, "status": p.status,
-         "description": p.description if full else p.description[:140]}
+         "description": p.description if full else p.description[:140], "product_url": p.product_url or "", "demo_url": p.demo_url or "",
+         "thumb": next((mmedia.url(m.id) for m in media if m.kind == "image"), None), "has_video": any(m.kind == "video" for m in media)}
+    if full:
+        d["media"] = [_media_dto(m) for m in sorted(media, key=lambda m: (m.kind != "image", m.created_at))]
     if p.seller_id == uid:
         d.update({"delivery_notes": p.delivery_notes, "delivery_ref": p.delivery_ref, "description": p.description})
     return d
@@ -74,7 +82,8 @@ async def legal_text(ctx: Ctx = Depends(auth)):
 async def products(category: str = "", q: str = "", page: int = 0, ctx: Ctx = Depends(auth)):
     page = max(0, min(page, 200))
     items = await svc.visible_products(ctx.session, category, q.strip(), limit=21, offset=page * 20)
-    return {"items": [_prod(p, ctx.uid) for p in items[:20]], "more": len(items) > 20}
+    mm = await svc.media_for(ctx.session, [p.id for p in items[:20]])
+    return {"items": [_prod(p, ctx.uid, media=mm.get(p.id)) for p in items[:20]], "more": len(items) > 20}
 
 
 @router.get("/products/{pid}")
@@ -82,13 +91,61 @@ async def product(pid: str, ctx: Ctx = Depends(auth)):
     p = await ctx.session.get(MkProduct, pid)
     if not p or (p.seller_id != ctx.uid and (p.status != "active" or not await svc.is_premium(ctx.session, p.seller_id))):
         raise ctx.err("not_found", "পণ্য পাওয়া যায়নি।", "Product not found", 404)
-    return _prod(p, ctx.uid, full=True)
+    return _prod(p, ctx.uid, full=True, media=(await svc.media_for(ctx.session, [p.id])).get(p.id))
 
 
 @router.get("/my/products")
 async def my_products(ctx: Ctx = Depends(auth)):
     rows = (await ctx.session.execute(select(MkProduct).where(MkProduct.seller_id == ctx.uid, MkProduct.status != "removed").order_by(MkProduct.created_at.desc()).limit(100))).scalars().all()
-    return {"items": [_prod(p, ctx.uid, full=True) for p in rows]}
+    mm = await svc.media_for(ctx.session, [p.id for p in rows])
+    return {"items": [_prod(p, ctx.uid, full=True, media=mm.get(p.id)) for p in rows]}
+
+
+@router.post("/media")
+async def upload_media(file: UploadFile = File(...), ctx: Ctx = Depends(auth)):
+    """One preview file (image up to 5 MB or MP4/MOV video up to 20 MB). Premium sellers only; attached to a product when it is saved."""
+    from datetime import timedelta
+    from sqlalchemy import func as _f
+    from database import redis_client
+    if not await svc.is_premium(ctx.session, ctx.uid):
+        raise ctx.err("not_premium", "শুধু সক্রিয় প্রিমিয়াম সেলার আপলোড করতে পারেন।", "Only active Premium Sellers can upload.", 403)
+    data = await file.read(mmedia.VIDEO_MAX_BYTES + 1)
+    kind = mmedia.sniff(data)
+    limit = mmedia.VIDEO_MAX_BYTES if kind == "video" else mmedia.IMAGE_MAX_BYTES
+    if not kind or not data or len(data) > limit:
+        raise ctx.err("bad_file", f"ফাইল অসমর্থিত বা বড় (ছবি ৫MB, ভিডিও ২০MB পর্যন্ত)।", "Unsupported or too large (images up to 5 MB: JPG/PNG/WebP; video up to 20 MB: MP4/MOV).")
+    day = f"mkup:{ctx.uid}"
+    n = await redis_client.incr(day)
+    if n == 1:
+        await redis_client.expire(day, 86400)
+    pending = await ctx.session.scalar(select(_f.count(MkMedia.id)).where(MkMedia.seller_id == ctx.uid, MkMedia.product_id == None))     # noqa: E711
+    if n > 40 or pending >= 8:
+        raise ctx.err("limit", "অনেক বেশি আপলোড। কিছুক্ষণ পর চেষ্টা করুন।", "Too many uploads. Save your product or try again later.", 429)
+    try:
+        fid, tk = await mmedia.store(get_bot(), ctx.uid, data, kind)
+    except svc.MarketError as e:
+        raise _err(ctx, e)
+    m = MkMedia(seller_id=ctx.uid, kind=kind, tg_file_id=fid, tg_kind=tk, size=len(data))
+    ctx.session.add(m)
+    await ctx.session.commit()
+    return _media_dto(m)
+
+
+@router.get("/media/{mid}")
+async def media_file(mid: str, e: int = 0, s: str = ""):
+    """Streams a preview file from Telegram. Access = a signed, expiring link that only product screens hand out (no login header on <img>/<video>)."""
+    if not mmedia.verify(mid, e, s):
+        return Response(status_code=403)
+    from database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        m = await session.get(MkMedia, mid)
+    if not m:
+        return Response(status_code=404)
+    try:
+        data = await mmedia.fetch(get_bot(), m.tg_file_id)
+    except Exception:
+        return Response(status_code=502)
+    return Response(content=data, media_type="video/mp4" if m.kind == "video" else "image/jpeg", headers={"Cache-Control": "private, max-age=21600", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/products")
@@ -99,7 +156,7 @@ async def create_product(body: dict = Body(...), ctx: Ctx = Depends(auth)):
     except svc.MarketError as e:
         await ctx.session.rollback()
         raise _err(ctx, e)
-    return _prod(p, ctx.uid, full=True)
+    return _prod(p, ctx.uid, full=True, media=(await svc.media_for(ctx.session, [p.id])).get(p.id))
 
 
 @router.post("/products/{pid}")
@@ -110,7 +167,7 @@ async def update_product(pid: str, body: dict = Body(...), ctx: Ctx = Depends(au
     except svc.MarketError as e:
         await ctx.session.rollback()
         raise _err(ctx, e)
-    return _prod(p, ctx.uid, full=True)
+    return _prod(p, ctx.uid, full=True, media=(await svc.media_for(ctx.session, [p.id])).get(p.id))
 
 
 @router.post("/products/{pid}/status")

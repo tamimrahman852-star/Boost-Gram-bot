@@ -1,6 +1,6 @@
 // Marketplace: browse and buy digital products with Telegram Stars (held in escrow), Premium Seller subscription, seller tools,
 // order / escrow log, terms and (for admins) pricing controls. All prices are computed on the server.
-import { h, icon, fmt, sheet, toast, skeleton } from "../ui.js";
+import { h, icon, fmt, sheet, toast, skeleton, compressImage } from "../ui.js";
 import { api } from "../api.js";
 import { fail } from "../state.js";
 import { haptic, openLink, openInvoice, confirmDialog } from "../tg.js";
@@ -15,7 +15,9 @@ const TXT = {
     new_product: "New product", edit: "Edit", pause: "Pause", activate: "Activate", remove: "Remove", remove_q: "Remove this product?", my_products: "My products", save: "Save", saved: "Saved",
     f_title: "Title", f_desc: "Description", f_cat: "Category", f_price: "Price (Stars)", f_notes: "Delivery notes (private, shown after purchase)", f_ref: "Delivery link (private, https://…)", hidden: "Your listings are hidden until Premium Seller is active.",
     cfg: "Pricing & rules", disputes: "Disputes", events: "Event log", release: "Release to seller", refund: "Refund buyer", resolve_q: "Are you sure? This is logged.", none_disp: "No open disputes.", legal_full: "Open full pages", st: { PENDING_PAYMENT: "Awaiting payment", IN_ESCROW: "In escrow", DELIVERED: "Delivered", COMPLETED: "Completed", DISPUTED: "Disputed", REFUNDED: "Refunded", CANCELLED: "Cancelled" },
-    auto: "Auto-release at" },
+    auto: "Auto-release at",
+    f_media: "Preview media (buyers see it before ordering)", add_photo: "Add photo", add_video: "Add video", photos: "photos", video: "video", f_purl: "Product page link (public, https://…)", f_demo: "Live demo link (public, https://…)",
+    open_product: "Product page", open_demo: "Live demo", link_warn: "Links are provided by the seller. Open them at your own risk.", uploading: "Uploading…", video_big: "Video must be 20 MB or smaller (MP4/MOV).", image_big: "Image is too large.", media_hint: "Up to 3 photos and 1 video." },
   bn: { title: "মার্কেটপ্লেস", sub: "ডিজিটাল পণ্য, Stars-এ এসক্রো সুরক্ষায়", shop: "শপ", orders: "অর্ডার", sell: "বিক্রি", terms: "শর্তাবলী", admin: "অ্যাডমিন",
     search: "পণ্য খুঁজুন", all: "সব", none: "এখনো কিছু নেই।", buy: "কিনুন", sold: "বিক্রি", escrow: "ডেলিভারি নিশ্চিত না করা পর্যন্ত আপনার পেমেন্ট এসক্রোতে থাকে।", paid: "পেমেন্ট হয়েছে। অর্ডার এসক্রোতে আছে।", cancelled: "পেমেন্ট সম্পন্ন হয়নি।",
     purchases: "ক্রয়", sales: "বিক্রয়", confirm: "নিশ্চিত করে পেমেন্ট ছাড়ুন", confirm_q: "সেলারকে পেমেন্ট ছাড়বেন? এটি ফেরানো যাবে না।", dispute: "বিতর্ক খুলুন", dispute_ph: "সমস্যাটি লিখুন (কমপক্ষে ১০ অক্ষর)", send: "পাঠান",
@@ -24,7 +26,9 @@ const TXT = {
     new_product: "নতুন পণ্য", edit: "এডিট", pause: "বিরতি", activate: "চালু", remove: "সরান", remove_q: "পণ্যটি সরাবেন?", my_products: "আমার পণ্য", save: "সেভ", saved: "সেভ হয়েছে",
     f_title: "শিরোনাম", f_desc: "বর্ণনা", f_cat: "ক্যাটাগরি", f_price: "দাম (Stars)", f_notes: "ডেলিভারি নোট (গোপন, কেনার পরে দেখা যাবে)", f_ref: "ডেলিভারি লিংক (গোপন, https://…)", hidden: "প্রিমিয়াম সেলার সক্রিয় না হওয়া পর্যন্ত আপনার তালিকা লুকানো।",
     cfg: "দাম ও নিয়ম", disputes: "বিতর্ক", events: "ইভেন্ট লগ", release: "সেলারকে ছাড়ুন", refund: "ক্রেতাকে রিফান্ড", resolve_q: "নিশ্চিত? এটি লগ হবে।", none_disp: "কোনো খোলা বিতর্ক নেই।", legal_full: "পূর্ণ পেজ খুলুন", st: { PENDING_PAYMENT: "পেমেন্টের অপেক্ষা", IN_ESCROW: "এসক্রোতে", DELIVERED: "ডেলিভার হয়েছে", COMPLETED: "সম্পন্ন", DISPUTED: "বিতর্কে", REFUNDED: "রিফান্ড", CANCELLED: "বাতিল" },
-    auto: "স্বয়ংক্রিয় ছাড়" },
+    auto: "স্বয়ংক্রিয় ছাড়",
+    f_media: "প্রিভিউ মিডিয়া (ক্রেতা অর্ডারের আগে দেখবে)", add_photo: "ছবি যোগ", add_video: "ভিডিও যোগ", photos: "ছবি", video: "ভিডিও", f_purl: "প্রোডাক্ট পেজের লিংক (পাবলিক, https://…)", f_demo: "লাইভ ডেমো লিংক (পাবলিক, https://…)",
+    open_product: "প্রোডাক্ট পেজ", open_demo: "লাইভ ডেমো", link_warn: "লিংকগুলো সেলারের দেওয়া। নিজের ঝুঁকিতে খুলুন।", uploading: "আপলোড হচ্ছে…", video_big: "ভিডিও ২০ MB বা তার কম হতে হবে (MP4/MOV)।", image_big: "ছবিটি অনেক বড়।", media_hint: "সর্বোচ্চ ৩টি ছবি ও ১টি ভিডিও।" },
 };
 const tr = (k) => (TXT[getLang()] || TXT.en)[k] ?? TXT.en[k];
 const st = (s) => (tr("st") || {})[s] || s;
@@ -53,13 +57,25 @@ export async function render({ root }) {
     const chips = h("div", { class: "row", style: { gap: "6px", flexWrap: "wrap" } }, ...["", ...H.categories].map((c) => h("button", { class: "btn sm " + (c === cat ? "" : "sec"), onclick: () => { cat = c; go(); } }, c || tr("all"))));
     body.replaceChildren(search, chips, ...(r.items.length ? r.items.map(productCard) : [h("div", { class: "small muted center" }, tr("none"))]));
   }
-  const productCard = (p) => h("div", { class: "card tap", onclick: () => productSheet(p.id) }, h("div", { class: "row between" }, h("div", { class: "h3 ellipsis" }, p.title), h("div", { class: "h3 num" }, stars(p.price))),
-    h("div", { class: "small muted" }, p.category + " · " + p.sales + " " + tr("sold")), h("div", { class: "small", style: { marginTop: "4px" } }, p.description));
+  const productCard = (p) => h("div", { class: "card tap", onclick: () => productSheet(p.id) }, h("div", { class: "row", style: { gap: "10px", alignItems: "flex-start" } },
+    p.thumb ? h("img", { src: p.thumb, loading: "lazy", alt: "", style: { width: "64px", height: "64px", objectFit: "cover", borderRadius: "10px", flex: "0 0 auto" } }) : null,
+    h("div", { class: "col grow", style: { gap: "2px", minWidth: 0 } }, h("div", { class: "row between" }, h("div", { class: "h3 ellipsis" }, p.title), h("div", { class: "h3 num" }, stars(p.price))),
+      h("div", { class: "small muted" }, p.category + " · " + p.sales + " " + tr("sold") + (p.has_video ? " · 🎬" : "") + (p.demo_url ? " · ▶️" : "")), h("div", { class: "small", style: { marginTop: "4px" } }, p.description))));
+  function gallery(p) {
+    const imgs = (p.media || []).filter((m) => m.kind === "image"), vid = (p.media || []).find((m) => m.kind === "video");
+    return h("div", { class: "col", style: { gap: "8px", margin: "8px 0" } },
+      imgs.length ? h("div", { class: "row", style: { gap: "8px", overflowX: "auto", paddingBottom: "4px" } }, ...imgs.map((m) => h("img", { src: m.url, loading: "lazy", alt: "", style: { height: "190px", maxWidth: "88%", objectFit: "cover", borderRadius: "12px", flex: "0 0 auto" } }))) : null,
+      vid ? h("video", { src: vid.url, controls: true, playsinline: true, preload: "metadata", style: { width: "100%", maxHeight: "260px", borderRadius: "12px", background: "#000" } }) : null);
+  }
   function productSheet(id) {
     sheet((s) => {
       s.render(...skeleton(1, 120));
       api.marketProduct(id).then((p) => s.render(h("div", { class: "h2" }, p.title), h("div", { class: "small muted" }, p.category + " · " + stars(p.price) + " · " + p.sales + " " + tr("sold")),
-        h("div", { style: { margin: "10px 0", whiteSpace: "pre-wrap" } }, p.description), h("div", { class: "tiny muted" }, "🔒 " + tr("escrow")),
+        gallery(p), h("div", { style: { margin: "10px 0", whiteSpace: "pre-wrap" } }, p.description),
+        p.product_url || p.demo_url ? h("div", { class: "col", style: { gap: "6px" } }, h("div", { class: "row", style: { gap: "8px", flexWrap: "wrap" } },
+          p.product_url ? h("button", { class: "btn sm sec", onclick: () => openLink(p.product_url) }, "🔗 " + tr("open_product")) : null,
+          p.demo_url ? h("button", { class: "btn sm sec", onclick: () => openLink(p.demo_url) }, "▶️ " + tr("open_demo")) : null), h("div", { class: "tiny muted" }, "⚠️ " + tr("link_warn"))) : null,
+        h("div", { class: "tiny muted", style: { marginTop: "8px" } }, "🔒 " + tr("escrow")),
         p.mine ? null : h("button", { class: "btn", style: { marginTop: "12px", width: "100%" }, onclick: () => buy(p, s) }, tr("buy") + " · " + stars(p.price)))).catch((e) => { fail(e); s.close(); });
     });
   }
@@ -133,12 +149,43 @@ export async function render({ root }) {
   async function setStatus(p, status) { try { await api.marketStatus(p.id, status); go(); } catch (e) { fail(e); } }
   function productForm(p) {
     sheet((s) => {
+      let media = (p?.media || []).map((m) => ({ ...m }));
       const f = { title: h("input", { class: "input", value: p?.title || "", maxlength: 120 }), desc: h("textarea", { class: "input", rows: 4, maxlength: 2000 }, p?.description || ""),
         cat: h("select", { class: "input" }, ...H.categories.map((c) => h("option", { value: c, selected: c === (p?.category || "other") }, c))), price: h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, value: p?.price || "" }),
-        notes: h("textarea", { class: "input", rows: 2, maxlength: 2000 }, p?.delivery_notes || ""), ref: h("input", { class: "input", value: p?.delivery_ref || "", placeholder: "https://…", autocapitalize: "none" }) };
-      s.render(h("div", { class: "h2" }, p ? tr("edit") : tr("new_product")), field(tr("f_title"), f.title), field(tr("f_desc"), f.desc), field(tr("f_cat"), f.cat), field(tr("f_price"), f.price), field(tr("f_notes"), f.notes), field(tr("f_ref"), f.ref),
+        notes: h("textarea", { class: "input", rows: 2, maxlength: 2000 }, p?.delivery_notes || ""), ref: h("input", { class: "input", value: p?.delivery_ref || "", placeholder: "https://…", autocapitalize: "none" }),
+        purl: h("input", { class: "input", value: p?.product_url || "", placeholder: "https://…", autocapitalize: "none" }), demo: h("input", { class: "input", value: p?.demo_url || "", placeholder: "https://…", autocapitalize: "none" }) };
+      const mbox = h("div", { class: "col", style: { gap: "8px" } });
+      const count = (k) => media.filter((m) => m.kind === k).length;
+      let busy = false;
+      const pick = (kind) => {
+        const inp = h("input", { type: "file", accept: kind === "image" ? "image/jpeg,image/png,image/webp" : "video/mp4,video/quicktime", style: { display: "none" } });
+        inp.addEventListener("change", async () => {
+          const file = inp.files && inp.files[0]; if (!file || busy) return;
+          busy = true; toast(tr("uploading"), "ok");
+          try {
+            let blob = file;
+            if (kind === "image") blob = await compressImage(file, 1600, 0.85);
+            if (kind === "video" && file.size > 20 * 1048576) { toast(tr("video_big"), "err"); return; }
+            if (kind === "image" && blob.size > 5 * 1048576) { toast(tr("image_big"), "err"); return; }
+            const m = await api.marketUpload(blob, kind);
+            media.push(m); haptic.ok(); drawMedia();
+          } catch (e) { fail(e); } finally { busy = false; }
+        });
+        return h("button", { class: "btn sm sec", onclick: () => inp.click() }, (kind === "image" ? "🖼 " + tr("add_photo") + " (" + count("image") + "/3)" : "🎬 " + tr("add_video") + " (" + count("video") + "/1)"), inp);
+      };
+      const drawMedia = () => mbox.replaceChildren(
+        media.length ? h("div", { class: "row", style: { gap: "10px", flexWrap: "wrap" } }, ...media.map((m) => h("div", { style: { position: "relative", width: "84px", height: "84px" } },
+          m.kind === "image" ? h("img", { src: m.url, alt: "", style: { width: "100%", height: "100%", objectFit: "cover", borderRadius: "10px" } }) : h("div", { class: "card flat center", style: { width: "100%", height: "100%", fontSize: "28px" } }, "🎬"),
+          h("button", { class: "btn sm sec", style: { position: "absolute", top: "-8px", right: "-8px", padding: "0 7px", minWidth: 0 }, onclick: () => { media = media.filter((x) => x.id !== m.id); drawMedia(); } }, "✕")))) : null,
+        h("div", { class: "row", style: { gap: "8px", flexWrap: "wrap" } }, count("image") < 3 ? pick("image") : null, count("video") < 1 ? pick("video") : null),
+        h("div", { class: "tiny muted" }, tr("media_hint")));
+      drawMedia();
+      s.render(h("div", { class: "h2" }, p ? tr("edit") : tr("new_product")), field(tr("f_title"), f.title), field(tr("f_desc"), f.desc), field(tr("f_cat"), f.cat), field(tr("f_price"), f.price),
+        field(tr("f_media"), mbox), field(tr("f_purl"), f.purl), field(tr("f_demo"), f.demo),
+        field(tr("f_notes"), f.notes), field(tr("f_ref"), f.ref),
         h("button", { class: "btn", style: { width: "100%", marginTop: "10px" }, onclick: async () => {
-          const body_ = { title: f.title.value, description: f.desc.value, category: f.cat.value, price_stars: f.price.value, delivery_notes: f.notes.value, delivery_ref: f.ref.value };
+          const body_ = { title: f.title.value, description: f.desc.value, category: f.cat.value, price_stars: f.price.value, delivery_notes: f.notes.value, delivery_ref: f.ref.value,
+            product_url: f.purl.value.trim(), demo_url: f.demo.value.trim(), media_ids: media.map((m) => m.id) };
           try { p ? await api.marketUpdate(p.id, body_) : await api.marketCreate(body_); toast(tr("saved"), "ok"); s.close(); go(); } catch (e) { fail(e); } } }, tr("save")));
     });
   }

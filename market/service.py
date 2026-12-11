@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from market import cfg, escrow, pricing
 from market.events import log_event
-from market.models import MkAttribution, MkLedger, MkOrder, MkProduct, MkSubscription
+from market.models import MkAttribution, MkLedger, MkMedia, MkOrder, MkProduct, MkSubscription
 
 CATEGORIES = ("templates", "software", "ebooks", "courses", "graphics", "audio", "video", "bots", "other")
 
@@ -143,7 +143,13 @@ def _clean_product(d: dict, c: dict) -> dict:
         raise MarketError("invalid", "Delivery notes or link too long.", "ডেলিভারি নোট বা লিংক বেশি লম্বা।")
     if ref and not ref.lower().startswith(("https://", "http://")):
         raise MarketError("invalid", "The delivery reference must be a link starting with https://", "ডেলিভারি রেফারেন্স https:// দিয়ে শুরু হওয়া লিংক হতে হবে।")
-    return {"title": title, "description": desc, "category": cat, "price_stars": price, "delivery_notes": notes, "delivery_ref": ref}
+    links = {}
+    for key in ("product_url", "demo_url"):                       # PUBLIC links buyers can open before buying
+        v = str(d.get(key, "") or "").strip()
+        if v and (not v.lower().startswith("https://") or len(v) > 500 or " " in v):
+            raise MarketError("invalid", "Product and demo links must start with https:// (no spaces).", "প্রোডাক্ট ও ডেমো লিংক https:// দিয়ে শুরু হতে হবে (ফাঁকা ছাড়া)।")
+        links[key] = v
+    return {"title": title, "description": desc, "category": cat, "price_stars": price, "delivery_notes": notes, "delivery_ref": ref, **links}
 
 
 async def create_product(session, seller_id: int, data: dict) -> MkProduct:
@@ -156,6 +162,8 @@ async def create_product(session, seller_id: int, data: dict) -> MkProduct:
     p = MkProduct(seller_id=seller_id, **_clean_product(data, c))
     session.add(p)
     await session.flush()
+    if "media_ids" in data:
+        await apply_media(session, seller_id, p.id, data.get("media_ids"))
     await log_event(session, "PRODUCT_CREATED", seller_id, "product", p.id, {"title": p.title, "price": p.price_stars, "category": p.category})
     return p
 
@@ -167,11 +175,48 @@ async def update_product(session, seller_id: int, pid: str, data: dict) -> MkPro
     if not await is_premium(session, seller_id):
         raise MarketError("not_premium", "Renew Premium Seller to edit products.", "পণ্য এডিট করতে প্রিমিয়াম সেলার রিনিউ করুন।")
     c = await cfg.all_values(session)
-    merged = {k: data.get(k, getattr(p, k)) for k in ("title", "description", "category", "price_stars", "delivery_notes", "delivery_ref")}
+    merged = {k: data.get(k, getattr(p, k)) for k in ("title", "description", "category", "price_stars", "delivery_notes", "delivery_ref", "product_url", "demo_url")}
     for k, v in _clean_product(merged, c).items():
         setattr(p, k, v)
+    if "media_ids" in data:
+        await apply_media(session, seller_id, p.id, data.get("media_ids"))
     await log_event(session, "PRODUCT_UPDATED", seller_id, "product", p.id, {"title": p.title, "price": p.price_stars})
     return p
+
+
+async def apply_media(session, seller_id: int, pid: str, ids) -> None:
+    """Make the product's media exactly `ids` (max 3 images + 1 video, all uploaded by this seller). Removed ones are deleted."""
+    ids = list(dict.fromkeys(str(i) for i in (ids or [])))
+    rows = (await session.execute(select(MkMedia).where(MkMedia.id.in_(ids), MkMedia.seller_id == seller_id))).scalars().all() if ids else []
+    rows = [r for r in rows if r.product_id in (None, pid)]
+    if len(rows) != len(ids):
+        raise MarketError("invalid", "A selected file is no longer available. Upload it again.", "বাছাই করা একটি ফাইল আর নেই। আবার আপলোড করুন।")
+    if sum(r.kind == "image" for r in rows) > 3 or sum(r.kind == "video" for r in rows) > 1:
+        raise MarketError("invalid", "At most 3 images and 1 video per product.", "প্রতি পণ্যে সর্বোচ্চ ৩টি ছবি ও ১টি ভিডিও।")
+    keep = {r.id for r in rows}
+    for old in (await session.execute(select(MkMedia).where(MkMedia.product_id == pid))).scalars().all():
+        if old.id not in keep:
+            await session.delete(old)
+    for r in rows:
+        r.product_id = pid
+    await log_event(session, "PRODUCT_MEDIA", seller_id, "product", pid, {"images": sum(r.kind == "image" for r in rows), "videos": sum(r.kind == "video" for r in rows)})
+
+
+async def media_for(session, pids) -> dict:
+    out: dict = {}
+    if pids:
+        for m in (await session.execute(select(MkMedia).where(MkMedia.product_id.in_(list(pids))).order_by(MkMedia.kind.desc(), MkMedia.created_at))).scalars().all():
+            out.setdefault(m.product_id, []).append(m)
+    return out
+
+
+async def purge_orphan_media(session, hours: int = 24) -> int:
+    """Uploads that were never attached to a saved product."""
+    cutoff = utcnow() - timedelta(hours=hours)
+    rows = (await session.execute(select(MkMedia).where(MkMedia.product_id == None, MkMedia.created_at < cutoff).limit(500))).scalars().all()    # noqa: E711
+    for r in rows:
+        await session.delete(r)
+    return len(rows)
 
 
 async def set_product_status(session, seller_id: int, pid: str, status: str, admin: bool = False) -> MkProduct:

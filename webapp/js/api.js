@@ -88,6 +88,7 @@ const real = {
   // marketplace (prices are computed on the server)
   marketHome: () => req("GET", "/market/home"),
   marketLegal: () => req("GET", "/market/legal"),
+  marketUpload: (blob, kind) => { const f = new FormData(); f.append("file", blob, kind === "video" ? "p.mp4" : "p.jpg"); return req("POST", "/market/media", f); },
   marketProducts: (p) => req("GET", "/market/products" + qs(p || {})),
   marketProduct: (id) => req("GET", `/market/products/${id}`),
   marketMyProducts: () => req("GET", "/market/my/products"),
@@ -131,6 +132,7 @@ const demoSocial = (() => {
     socialBio: async () => ({ enabled: true, title: "My links", url: "https://example.com/b/demo1234" }),
     marketHome: async () => ({ admin: false, categories: ["templates", "ebooks", "graphics", "other"], balance: 0, premium: { active: false }, monthly: { price: 500, list_price: 500, discount_pct: 0, days: 30 }, yearly: { price: 4200, list_price: 6000, discount_pct: 30, days: 365 } }),
     marketLegal: async () => ({ terms: [["Demo", "Demo mode"]], privacy: [["Demo", "Demo mode"]] }),
+    marketUpload: async () => ({ id: "demo", kind: "image", url: "" }),
     marketProducts: async () => ({ items: [], more: false }), marketMyProducts: async () => ({ items: [] }), marketOrders: async () => ({ items: [] }),
     socialBioSet: async (o) => ({ enabled: o.enabled ?? true, title: o.title ?? "My links", url: "https://example.com/b/demo1234" }),
   };

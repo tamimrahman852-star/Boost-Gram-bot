@@ -45,6 +45,7 @@ transition table, writes the change and an event in one transaction, and is idem
 3. Telegram Stars invoices for digital goods are the allowed payment method; the bot never handles card data.
 4. The Terms/Privacy text is a template written from your spec. Have it reviewed for your country before launch.
 5. Delivery files sent in the bot are stored as Telegram `file_id`s; the Mini App delivers text and links (a file upload needs the bot chat).
+6. **Product previews:** each product can have up to 3 images (JPG/PNG/WebP, 5 MB each), 1 video (MP4/MOV, 20 MB) and public product/demo links (https only). Premium sellers upload them in the Mini App (Sell > New product). Files are kept in Telegram (the bot sends each file once to the seller's own chat, deletes that message and keeps the `file_id`); the Mini App shows them through signed 6-hour links so the bot token is never exposed; in the bot, buyers tap `Preview` on the product card. Uploads are checked by file content, rate-limited, and unattached uploads are purged after 24 h. The 20 MB video limit comes from Telegram's Bot API download limit.
 
 ## Commands
 Users: `/market`, `/premium`, `/myorders`, `/addproduct` (add a product step by step in the chat), keyboard buttons `🛍 Marketplace` and `⭐ Premium Seller`, `/terms`, `/privacy` (existing commands, now with marketplace sections).
