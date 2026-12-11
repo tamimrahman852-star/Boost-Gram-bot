@@ -8,7 +8,7 @@ from aiogram import Bot, F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, LabeledPrice, Message, PreCheckoutQuery,
@@ -35,6 +35,15 @@ class Deliver(StatesGroup):
 
 class Dispute(StatesGroup):
     waiting = State()
+
+
+class AddProduct(StatesGroup):
+    title = State()
+    desc = State()
+    cat = State()
+    price = State()
+    notes = State()
+    ref = State()
 
 
 async def _lang(session, uid: int) -> str:
@@ -324,13 +333,88 @@ async def mine_screen(target, session, uid: int, page: int):
     nav = ([Btn(text="◀️", callback_data=f"mk:mine:{page - 1}")] if page else []) + ([Btn(text="▶️", callback_data=f"mk:mine:{page + 1}")] if len(items) > PAGE else [])
     if nav:
         rows.append(nav)
-    a = _app_btn(lang, label=L(lang, "➕ নতুন পণ্য (মিনি অ্যাপ)", "➕ Add product (Mini App)"))
+    if await svc.is_premium(session, uid):
+        rows.append([Btn(text=L(lang, "➕ নতুন পণ্য যোগ করুন", "➕ Add a product"), callback_data="mk:add")])
+    a = _app_btn(lang, label=L(lang, "🚀 মিনি অ্যাপে ম্যানেজ", "🚀 Manage in Mini App"))
     if a:
         rows.append([a])
     rows.append([Btn(text=L(lang, "⭐ প্রিমিয়াম", "⭐ Premium"), callback_data="mk:prem"), Btn(text="⬅️", callback_data="mk:home")])
     prem = await svc.is_premium(session, uid)
     note = "" if prem else L(lang, "\n\n⚠️ প্রিমিয়াম সেলার সক্রিয় নয়: আপনার পণ্য লুকানো আছে।", "\n\n⚠️ Premium Seller is not active: your listings are hidden.")
     await _send_or_edit(target, L(lang, "🏪 <b>আমার পণ্য</b>", "🏪 <b>My products</b>") + ("" if items else L(lang, "\nএখনো কোনো পণ্য নেই।", "\nNo products yet.")) + note, Kb(inline_keyboard=rows))
+
+
+# ---------------------------------------------------------------------------------------------------------- add a product in the chat
+def _skip(text: str) -> bool:
+    return (text or "").strip().lower() in ("-", "skip", "না", "স্কিপ")
+
+
+async def start_add_product(target_msg: Message, session, state: FSMContext, uid: int):
+    lang = await _lang(session, uid)
+    if not await svc.is_premium(session, uid):
+        return await target_msg.answer(L(lang, "⚠️ পণ্য যোগ করতে সক্রিয় প্রিমিয়াম সেলার লাগবে।", "⚠️ You need an active Premium Seller subscription to add products."),
+                                       reply_markup=Kb(inline_keyboard=[[Btn(text=L(lang, "⭐ প্রিমিয়াম সেলার", "⭐ Premium Seller"), callback_data="mk:prem")]]))
+    await state.clear()
+    await state.set_state(AddProduct.title)
+    await state.update_data(p={})
+    await target_msg.answer(L(lang, "➕ <b>নতুন পণ্য</b>\n১/৬ · পণ্যের শিরোনাম লিখুন (৩–১২০ অক্ষর)।\nবাতিল: /market", "➕ <b>New product</b>\nStep 1/6 · Send the product title (3-120 characters).\nCancel: /market"), parse_mode=ParseMode.HTML)
+
+
+@router.message(Command("addproduct"))
+async def cmd_addproduct(message: Message, session, state: FSMContext):
+    await start_add_product(message, session, state, message.from_user.id)
+
+
+@router.message(StateFilter(AddProduct.title, AddProduct.desc, AddProduct.price, AddProduct.notes, AddProduct.ref))
+async def add_product_step(message: Message, session, state: FSMContext):
+    text = (message.text or "").strip()
+    if text.startswith("/"):
+        await state.clear()
+        raise SkipHandler
+    uid = message.from_user.id
+    lang = await _lang(session, uid)
+    cur = await state.get_state()
+    p = (await state.get_data()).get("p", {})
+
+    async def ask(next_state, bn: str, en: str):
+        await state.set_state(next_state)
+        await state.update_data(p=p)
+        await message.answer(L(lang, bn, en), parse_mode=ParseMode.HTML)
+
+    if cur == AddProduct.title.state:
+        if not 3 <= len(text) <= 120:
+            return await message.answer(L(lang, "❌ শিরোনাম ৩–১২০ অক্ষরের হতে হবে।", "❌ The title must be 3-120 characters."))
+        p["title"] = " ".join(text.split())
+        await ask(AddProduct.desc, "২/৬ · পণ্যের বর্ণনা লিখুন (১০–২০০০ অক্ষর)।", "Step 2/6 · Send the description (10-2000 characters).")
+    elif cur == AddProduct.desc.state:
+        if not 10 <= len(text) <= 2000:
+            return await message.answer(L(lang, "❌ বর্ণনা ১০–২০০০ অক্ষরের হতে হবে।", "❌ The description must be 10-2000 characters."))
+        p["description"] = text
+        await state.set_state(AddProduct.cat)
+        await state.update_data(p=p)
+        cats = [Btn(text=c.capitalize(), callback_data=f"mk:cat:{c}") for c in svc.CATEGORIES]
+        await message.answer(L(lang, "৩/৬ · ক্যাটাগরি বেছে নিন।", "Step 3/6 · Pick a category."), reply_markup=Kb(inline_keyboard=[cats[i:i + 3] for i in range(0, len(cats), 3)]))
+    elif cur == AddProduct.price.state:
+        c = await cfg.all_values(session)
+        lo, hi = cfg.as_int(c, "min_product_stars"), cfg.as_int(c, "max_product_stars")
+        if not text.isdigit() or not lo <= int(text) <= hi:
+            return await message.answer(L(lang, f"❌ দাম {lo}–{hi} Stars এর মধ্যে একটি সংখ্যা হতে হবে।", f"❌ The price must be a number between {lo} and {hi} Stars."))
+        p["price_stars"] = int(text)
+        await ask(AddProduct.notes, "৫/৬ · ডেলিভারি নোট (গোপন, কেনার পর ক্রেতা দেখবে)। না চাইলে <code>-</code> লিখুন।", "Step 5/6 · Delivery notes (private, shown to the buyer after purchase). Send <code>-</code> to skip.")
+    elif cur == AddProduct.notes.state:
+        p["delivery_notes"] = "" if _skip(text) else text[:2000]
+        await ask(AddProduct.ref, "৬/৬ · ডেলিভারি লিংক (গোপন, https:// দিয়ে শুরু)। না চাইলে <code>-</code> লিখুন।", "Step 6/6 · Private delivery link (starting with https://). Send <code>-</code> to skip.")
+    elif cur == AddProduct.ref.state:
+        p["delivery_ref"] = "" if _skip(text) else text
+        try:
+            prod = await svc.create_product(session, uid, p)
+            await session.commit()
+        except svc.MarketError as e:
+            await session.rollback()
+            return await message.answer("❌ " + L(lang, e.bn, e.en) + L(lang, "\nআবার লিংক পাঠান বা <code>-</code> লিখুন।", "\nSend the link again or <code>-</code> to skip."), parse_mode=ParseMode.HTML)
+        await state.clear()
+        await message.answer(L(lang, f"✅ পণ্য যোগ হয়েছে: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nএটি এখন মার্কেটপ্লেসে দেখা যাবে।", f"✅ Product added: <b>{esc(prod.title)}</b> · {prod.price_stars:,}⭐\nIt is now visible in the marketplace."),
+                             parse_mode=ParseMode.HTML, reply_markup=Kb(inline_keyboard=[[Btn(text=L(lang, "🏪 আমার পণ্য", "🏪 My Products"), callback_data="mk:mine:0"), Btn(text=L(lang, "➕ আরেকটি", "➕ Another"), callback_data="mk:add")]]))
 
 
 # ---------------------------------------------------------------------------------------------------------- admin
@@ -537,6 +621,16 @@ async def callbacks(query: CallbackQuery, session, state: FSMContext, bot: Bot):
             await state.set_state(Dispute.waiting)
             await state.update_data(order_id=o.id)
             await query.message.answer(L(lang, "⚠️ সমস্যাটি লিখে পাঠান (কমপক্ষে ১০ অক্ষর)।\nবাতিল: /market", "⚠️ Describe the problem in one message (at least 10 characters).\nCancel: /market"))
+        elif act == "add":
+            await start_add_product(query.message, session, state, uid)
+        elif act == "cat":
+            if await state.get_state() != AddProduct.cat.state or parts[2] not in svc.CATEGORIES:
+                return await query.answer()
+            p = (await state.get_data()).get("p", {})
+            p["category"] = parts[2]
+            await state.set_state(AddProduct.price)
+            await state.update_data(p=p)
+            await query.message.answer(L(lang, f"৪/৬ · দাম লিখুন (Stars, পূর্ণসংখ্যা)। ক্যাটাগরি: {parts[2]}", f"Step 4/6 · Send the price in Stars (whole number). Category: {parts[2]}"))
         elif act == "mine":
             await mine_screen(query, session, uid, int(parts[2]))
         elif act == "mp":

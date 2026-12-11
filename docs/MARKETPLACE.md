@@ -47,7 +47,7 @@ transition table, writes the change and an event in one transaction, and is idem
 5. Delivery files sent in the bot are stored as Telegram `file_id`s; the Mini App delivers text and links (a file upload needs the bot chat).
 
 ## Commands
-Users: `/market`, `/premium`, `/myorders`, keyboard buttons `🛍 Marketplace` and `⭐ Premium Seller`, `/terms`, `/privacy` (existing commands, now with marketplace sections).
+Users: `/market`, `/premium`, `/myorders`, `/addproduct` (add a product step by step in the chat), keyboard buttons `🛍 Marketplace` and `⭐ Premium Seller`, `/terms`, `/privacy` (existing commands, now with marketplace sections).
 Admin: `/mkgrant user_id monthly|yearly|days [note]` (free Premium, no payment, logged), `/mkrevoke user_id`, `/mkadmin`, `/mkset key value`, `/mkdiscount user_id pct [days]`, `/mkbalance user_id`, `/mkpayout user_id stars`.
 
 ## Mini App
