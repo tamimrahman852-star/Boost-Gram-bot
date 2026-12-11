@@ -48,7 +48,7 @@ transition table, writes the change and an event in one transaction, and is idem
 
 ## Commands
 Users: `/market`, `/premium`, `/myorders`, keyboard buttons `🛍 Marketplace` and `⭐ Premium Seller`, `/terms`, `/privacy` (existing commands, now with marketplace sections).
-Admin: `/mkadmin`, `/mkset key value`, `/mkdiscount user_id pct [days]`, `/mkbalance user_id`, `/mkpayout user_id stars`.
+Admin: `/mkgrant user_id monthly|yearly|days [note]` (free Premium, no payment, logged), `/mkrevoke user_id`, `/mkadmin`, `/mkset key value`, `/mkdiscount user_id pct [days]`, `/mkbalance user_id`, `/mkpayout user_id stars`.
 
 ## Mini App
 Profile > Marketplace: Shop, Orders, Sell (Premium plans, product form, my products), Terms, and Admin (pricing, disputes, event log) for admin IDs.

@@ -74,6 +74,38 @@ async def activate_sub(session, sub_id: str, uid: int, charge_id: str, amount: i
     return s, True
 
 
+async def grant_sub(session, uid: int, plan_or_days: str, admin_id: int, note: str = "") -> MkSubscription:
+    """Admin gift: an active Premium Seller period with NO payment (Telegram Stars invoices cannot be 0). Extends an existing period.
+    Stored with price 0 and rule 'admin_grant' so accounting and reports can tell it apart from paid periods."""
+    key = (plan_or_days or "").strip().lower()
+    if key in pricing.PLANS:
+        days, plan = pricing.PLANS[key][1], key
+    elif key.isdigit() and 1 <= int(key) <= 730:
+        days = int(key)
+        plan = "monthly" if days <= 31 else "yearly"
+    else:
+        raise MarketError("invalid", "Use monthly, yearly or a number of days (1-730).")
+    now = utcnow()
+    cur = await active_sub(session, uid, now)
+    start = max(now, aware(cur.expires_at)) if cur else now
+    c = await cfg.all_values(session)
+    s = MkSubscription(user_id=uid, plan=plan, status="active", list_price=max(1, cfg.as_int(c, "base_monthly_stars")), discount_pct=100, discount_rule="admin_grant",
+                       price_stars=0, starts_at=start, expires_at=start + timedelta(days=days))
+    session.add(s)
+    await session.flush()
+    await log_event(session, "SUB_GRANTED", admin_id, "subscription", s.id, {"user": uid, "days": days, "note": (note or "")[:120], "expires": s.expires_at.isoformat()})
+    return s
+
+
+async def revoke_grants(session, uid: int, admin_id: int) -> int:
+    """Ends the admin-gifted periods of a user (paid periods are never touched)."""
+    rows = (await session.execute(select(MkSubscription).where(MkSubscription.user_id == uid, MkSubscription.status == "active", MkSubscription.discount_rule == "admin_grant"))).scalars().all()
+    for r in rows:
+        r.status = "cancelled"
+        await log_event(session, "SUB_GRANT_REVOKED", admin_id, "subscription", r.id, {"user": uid})
+    return len(rows)
+
+
 async def expire_subs(session) -> list:
     """Mark ended subscriptions as expired (logged). Returns the user ids that just lost premium."""
     now = utcnow()

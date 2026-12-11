@@ -56,9 +56,9 @@ CREATE TABLE IF NOT EXISTS mk_subscription (
     plan           VARCHAR(8)  NOT NULL CHECK (plan IN ('monthly', 'yearly')),
     status         VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'expired', 'cancelled')),
     list_price     INTEGER     NOT NULL CHECK (list_price > 0),
-    discount_pct   INTEGER     NOT NULL DEFAULT 0 CHECK (discount_pct BETWEEN 0 AND 95),
+    discount_pct   INTEGER     NOT NULL DEFAULT 0 CHECK (discount_pct BETWEEN 0 AND 100),   -- 100 = admin gift
     discount_rule  VARCHAR(80) NOT NULL DEFAULT 'none',
-    price_stars    INTEGER     NOT NULL CHECK (price_stars > 0),
+    price_stars    INTEGER     NOT NULL CHECK (price_stars >= 0),                          -- 0 = admin gift (no payment)
     starts_at      TIMESTAMPTZ,
     expires_at     TIMESTAMPTZ,
     charge_id      VARCHAR(128) UNIQUE,                 -- Telegram payment charge id: makes activation idempotent

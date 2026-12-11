@@ -343,7 +343,7 @@ async def admin_screen(target, session):
             f"New-user <b>{c['new_user_discount_pct']}%</b> · renewal <b>{c['renewal_discount_pct']}%</b> · promo <b>{c['promo_discount_pct']}%</b> ({promo})\n"
             f"Rule: <b>{c['discount_rule']}</b> (cap {c['max_discount_pct']}%)\n"
             f"Split: seller <b>{c['seller_pct']}%</b> · affiliate <b>{c['affiliate_pct']}%</b> (window {c['affiliate_window_days']}d) · auto-release {c['auto_release_hours']}h\n\n"
-            "Commands:\n<code>/mkset key value</code>\n<code>/mkdiscount user_id pct [days]</code>\n<code>/mkpayout user_id stars</code>\n<code>/mkbalance user_id</code>\n"
+            "Commands:\n<code>/mkset key value</code>\n<code>/mkgrant user_id monthly|yearly|days</code> (free Premium)\n<code>/mkrevoke user_id</code>\n<code>/mkdiscount user_id pct [days]</code>\n<code>/mkpayout user_id stars</code>\n<code>/mkbalance user_id</code>\n"
             f"Keys: {', '.join(sorted(cfg.SPEC))}")
     kb = Kb(inline_keyboard=[[Btn(text=f"⚖️ Disputes ({open_d})", callback_data="mk:ad:disp"), Btn(text="📜 Events", callback_data="mk:ad:ev")], [Btn(text="⬅️", callback_data="mk:home")]])
     await _send_or_edit(target, text, kb)
@@ -402,6 +402,43 @@ async def cmd_mkdiscount(message: Message, command: CommandObject, session):
     await log_event(session, "USER_DISCOUNT_SET", message.from_user.id, "user", str(uid), {"old": old, "pct": pct, "days": a[2] if len(a) == 3 else None})
     await session.commit()
     await message.answer(f"✅ Custom discount for {uid}: {old} → {pct}%")
+
+
+@router.message(Command("mkgrant"))
+async def cmd_mkgrant(message: Message, command: CommandObject, session, bot: Bot):
+    """Admin: give a user Premium Seller for free (no payment)."""
+    if not _admin_only(message.from_user.id):
+        return
+    from market.models import MkAdminAudit
+    a = (command.args or "").split(None, 2)
+    if len(a) < 2 or not a[0].isdigit():
+        return await message.answer("Usage: /mkgrant user_id monthly|yearly|days [note]\nExample: /mkgrant 123456789 monthly gift\nUndo: /mkrevoke user_id")
+    uid = int(a[0])
+    if not await session.scalar(select(func.count(User.id)).where(User.id == uid)):
+        return await message.answer("❌ Unknown user (they must have started the bot).")
+    try:
+        sub = await svc.grant_sub(session, uid, a[1], message.from_user.id, a[2] if len(a) > 2 else "")
+        session.add(MkAdminAudit(key=f"sub_grant:{uid}", old_value="", new_value=f"{a[1]} until {svc.aware(sub.expires_at):%Y-%m-%d}", changed_by=message.from_user.id))
+        await session.commit()
+    except svc.MarketError as e:
+        await session.rollback()
+        return await message.answer(f"❌ {e.en}")
+    await message.answer(f"✅ Premium Seller granted to {uid} until {svc.aware(sub.expires_at):%Y-%m-%d} (free, logged).")
+    lang = await _lang(session, uid)
+    await _notify(bot, uid, L(lang, f"🎁 আপনাকে প্রিমিয়াম সেলার দেওয়া হয়েছে, মেয়াদ <b>{svc.aware(sub.expires_at):%Y-%m-%d}</b> পর্যন্ত। এখন পণ্য যোগ করতে পারেন।", f"🎁 You were given Premium Seller until <b>{svc.aware(sub.expires_at):%Y-%m-%d}</b>. You can list products now."),
+                  Kb(inline_keyboard=[[Btn(text=L(lang, "🏪 আমার পণ্য", "🏪 My Products"), callback_data="mk:mine:0")]]))
+
+
+@router.message(Command("mkrevoke"))
+async def cmd_mkrevoke(message: Message, command: CommandObject, session):
+    if not _admin_only(message.from_user.id):
+        return
+    arg = (command.args or "").strip()
+    if not arg.isdigit():
+        return await message.answer("Usage: /mkrevoke user_id   (ends admin-gifted Premium only; paid periods are not touched)")
+    n = await svc.revoke_grants(session, int(arg), message.from_user.id)
+    await session.commit()
+    await message.answer(f"✅ Ended {n} gifted period(s) for {arg}.")
 
 
 @router.message(Command("mkbalance"))

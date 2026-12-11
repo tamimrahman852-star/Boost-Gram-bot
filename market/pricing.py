@@ -45,7 +45,7 @@ async def quote(session, uid: int, plan: str, now: Optional[datetime] = None) ->
     now = now or datetime.now(timezone.utc)
     c = await cfg.all_values(session)
     paid_before = await session.scalar(select(func.count(MkSubscription.id)).where(
-        MkSubscription.user_id == uid, MkSubscription.status.in_(("active", "expired"))))
+        MkSubscription.user_id == uid, MkSubscription.status.in_(("active", "expired")), MkSubscription.price_stars > 0))
     cands = []
     cands.append(("renewal", cfg.as_int(c, "renewal_discount_pct")) if paid_before else ("new_user", cfg.as_int(c, "new_user_discount_pct")))
     ud = await session.get(MkUserDiscount, uid)
