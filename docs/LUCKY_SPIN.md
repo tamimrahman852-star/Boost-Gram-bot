@@ -33,7 +33,7 @@ Wheels with history are archived instead of deleted.
 ## Probability rules
 Chosen only on the server with `secrets.randbelow`; the animation only shows the result. Prizes with no stock left, a reached winner cap, a reached
 per-user cap, status disabled or 0% leave the draw. Their chance is shared out as configured per wheel: *proportional* among the remaining prizes, or *moved to No Reward*.
-Each spin stores the exact odds used. Users see the chances if "Show winning probabilities" is on.
+Each spin stores the exact odds used. **Winning chances are hidden from users by default** (new wheels and the seeded wheel). A wheel shows them only if its "Show winning probabilities" box is ticked; Admin > Settings > Winning chances has "Hide on all wheels" / "Show on all wheels". The server leaves the chances out of the response itself, so they cannot be read from the app. Admins always see them.
 
 ## Delivery
 * **Automatic:** coins/membership/promotion are granted inside the spin transaction, claim = `delivered`. If a grant fails, the claim stays `pending` with a note and admins are alerted: the prize is never lost.

@@ -178,6 +178,15 @@ async def admin_simulate(wid: str, body: dict = Body(default={}), ctx: Ctx = Dep
     return engine.simulate(await svc.active_prizes(ctx.session, wid), n, w.redistribute)
 
 
+@router.post("/admin/probabilities")
+async def admin_odds(body: dict = Body(...), ctx: Ctx = Depends(auth)):
+    """Show or hide the winning chances on ALL wheels at once."""
+    _admin(ctx)
+    n = await svc.set_all_probability_visibility(ctx.session, ctx.uid, bool(body.get("show")))
+    await ctx.session.commit()
+    return {"changed": n, "show": bool(body.get("show"))}
+
+
 @router.post("/admin/user-limit")
 async def admin_user_limit(body: dict = Body(...), ctx: Ctx = Depends(auth)):
     _admin(ctx)

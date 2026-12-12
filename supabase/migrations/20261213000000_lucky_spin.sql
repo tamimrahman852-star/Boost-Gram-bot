@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS spin_wheels (
     end_at              TIMESTAMPTZ,
     redistribute        VARCHAR(12)  NOT NULL DEFAULT 'proportional' CHECK (redistribute IN ('proportional', 'no_reward')),
     allow_free_ticket   INTEGER      NOT NULL DEFAULT 1,
-    show_probabilities  INTEGER      NOT NULL DEFAULT 1,
+    show_probabilities  INTEGER      NOT NULL DEFAULT 0,                              -- winning chances hidden from users unless switched on
     sort                INTEGER      NOT NULL DEFAULT 0,
     created_by          BIGINT,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),

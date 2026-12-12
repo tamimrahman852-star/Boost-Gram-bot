@@ -100,6 +100,7 @@ const real = {
   spinAdminStatus: (id, status) => req("POST", `/spin/admin/wheels/${id}/status`, { status }),
   spinAdminDelete: (id) => req("POST", `/spin/admin/wheels/${id}/delete`),
   spinAdminSim: (id, n) => req("POST", `/spin/admin/wheels/${id}/simulate`, { n }),
+  spinAdminOdds: (show) => req("POST", "/spin/admin/probabilities", { show }),
   spinAdminUserLimit: (b) => req("POST", "/spin/admin/user-limit", b),
   spinAdminClaims: (p) => req("GET", "/spin/admin/claims" + qs(p || {})),
   spinAdminClaim: (id) => req("GET", `/spin/admin/claims/${id}`),

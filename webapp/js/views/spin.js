@@ -9,13 +9,13 @@ import { adminPanel } from "./spin_admin.js";
 
 const TXT = {
   en: { title: "BoostGram Lucky Spin Wheel", sub: "Spin & Get Amazing Rewards!", wheel: "Wheel", history: "History", admin: "Admin", balance: "Coin balance", cost: "Cost per spin", left: "Spins left today", free: "FREE spin ready",
-    total: "Total spins", won: "Rewards won", pending: "Pending claims", approved: "Approved rewards", spin: "SPIN", spinning: "…", prizes: "Prizes & chances", instant: "Instant", review: "Admin review", soldout: "Sold out",
+    total: "Total spins", won: "Rewards won", pending: "Pending claims", approved: "Approved rewards", spin: "SPIN", spinning: "…", prizes: "Prizes & chances", prizes_only: "Prizes", instant: "Instant", review: "Admin review", soldout: "Sold out",
     none: "No wheel is available right now.", off: "The Lucky Spin is turned off right now.", all: "All", delivered: "Delivered", rejected: "Rejected", expired: "Expired", st_pending: "Pending", st_approved: "Approved",
     win: "You won!", lose: "No reward this time", lose_sub: "Better luck next time!", claim: "Claim ID", s_delivered: "Delivered to your account ✅", s_pending: "Pending admin review ⏳", s_replay: "This spin was already completed.",
     close: "Close", more: "Load more", nohist: "No spins yet.", spent: "Spent", mode_auto: "Automatic", mode_manual: "Manual approval", chance: "chance", free_tag: "free", unit: "coins",
     r_not_published: "This wheel is not available.", r_not_started: "This wheel has not started yet.", r_ended: "This wheel has ended.", r_level: "Your level is too low for this wheel.", limit: "No spins left today.", delivery: "Delivery" },
   bn: { title: "BoostGram লাকি স্পিন হুইল", sub: "স্পিন করুন, দারুণ পুরস্কার জিতুন!", wheel: "হুইল", history: "ইতিহাস", admin: "অ্যাডমিন", balance: "কয়েন ব্যালেন্স", cost: "প্রতি স্পিনের খরচ", left: "আজ বাকি স্পিন", free: "ফ্রি স্পিন প্রস্তুত",
-    total: "মোট স্পিন", won: "জেতা পুরস্কার", pending: "অপেক্ষমাণ ক্লেইম", approved: "অনুমোদিত পুরস্কার", spin: "স্পিন", spinning: "…", prizes: "পুরস্কার ও সম্ভাবনা", instant: "তাৎক্ষণিক", review: "অ্যাডমিন রিভিউ", soldout: "শেষ",
+    total: "মোট স্পিন", won: "জেতা পুরস্কার", pending: "অপেক্ষমাণ ক্লেইম", approved: "অনুমোদিত পুরস্কার", spin: "স্পিন", spinning: "…", prizes: "পুরস্কার ও সম্ভাবনা", prizes_only: "পুরস্কার", instant: "তাৎক্ষণিক", review: "অ্যাডমিন রিভিউ", soldout: "শেষ",
     none: "এখন কোনো হুইল নেই।", off: "লাকি স্পিন এখন বন্ধ।", all: "সব", delivered: "প্রদান হয়েছে", rejected: "বাতিল", expired: "মেয়াদ শেষ", st_pending: "অপেক্ষমাণ", st_approved: "অনুমোদিত",
     win: "আপনি জিতেছেন!", lose: "এবার কিছু মেলেনি", lose_sub: "পরের বার ভাগ্য সহায় হবে!", claim: "ক্লেইম আইডি", s_delivered: "আপনার অ্যাকাউন্টে প্রদান হয়েছে ✅", s_pending: "অ্যাডমিন রিভিউয়ের অপেক্ষায় ⏳", s_replay: "এই স্পিন আগেই সম্পন্ন হয়েছে।",
     close: "বন্ধ", more: "আরও দেখুন", nohist: "এখনো কোনো স্পিন নেই।", spent: "খরচ", mode_auto: "স্বয়ংক্রিয়", mode_manual: "ম্যানুয়াল অনুমোদন", chance: "সম্ভাবনা", free_tag: "ফ্রি", unit: "কয়েন",
@@ -100,7 +100,7 @@ export async function render({ root, push }) {
       w.free_ticket ? h("div", { style: { textAlign: "center", marginBottom: "6px" } }, h("span", { class: "sp-pill" }, "🎟 " + tr("free"))) : null,
       h("div", { class: "sp-grid four" }, stat(tr("balance"), fmt(O.balance)), stat(tr("cost"), w.free_ticket ? "0" : fmt(w.cost)), stat(tr("left"), `${w.spins_left}/${w.daily_limit}`), stat(tr("total"), fmt(st.total_spins))),
       h("div", { class: "sp-grid four" }, stat(tr("won"), fmt(st.rewards_won)), stat(tr("pending"), fmt(st.pending)), stat(tr("approved"), fmt(st.approved)), stat(tr("delivery"), "—")),
-      h("div", { style: { fontWeight: 800, margin: "12px 0 4px" } }, tr("prizes")),
+      h("div", { style: { fontWeight: 800, margin: "12px 0 4px" } }, tr(w.show_probabilities ? "prizes" : "prizes_only")),
       ...w.prizes.map((p) => h("div", { class: "sp-row", style: p.sold_out ? { opacity: ".5" } : {} }, h("span", { class: "sp-dot", style: { background: p.color } }), h("span", { style: { fontSize: "20px" } }, p.icon),
         h("div", { style: { flex: 1, minWidth: 0 } }, h("div", { style: { fontWeight: 700 } }, p.name), h("div", { class: "sp-muted" }, (p.delivery_mode === "auto" ? "⚡ " + tr("instant") : "👤 " + tr("review")) + (p.sold_out ? " · " + tr("soldout") : "") + (p.description ? " · " + p.description : ""))),
         p.probability != null ? h("div", { style: { fontWeight: 800 } }, p.probability + "%") : null)));

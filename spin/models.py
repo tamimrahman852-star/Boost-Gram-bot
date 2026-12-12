@@ -39,7 +39,7 @@ class SpinWheel(Base):
     end_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     redistribute: Mapped[str] = mapped_column(String(12), default="proportional")    # proportional | no_reward  (what happens to an unavailable prize's chance)
     allow_free_ticket: Mapped[int] = mapped_column(Integer, default=1)               # streak "free spin" tickets work here
-    show_probabilities: Mapped[int] = mapped_column(Integer, default=1)
+    show_probabilities: Mapped[int] = mapped_column(Integer, default=0)              # winning chances are hidden from users unless the admin turns this on
     sort: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[Optional[int]] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

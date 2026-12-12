@@ -87,6 +87,7 @@ async def seed_default_wheel(session) -> bool:
         session.add(SpinPrize(wheel_id=w.id, position=i, name=("No Reward" if prize == 0 else f"{prize:,} GRAM"), icon=icons.get(prize, "🎁"), color=palette[i % len(palette)],
                               ptype="none" if prize == 0 else "coins", value=Decimal(prize), probability=(Decimal(weight) * 100 / Decimal(total)).quantize(Decimal("0.001")),
                               delivery_mode="auto", description="" if prize else "Better luck next time"))
+    w.show_probabilities = 0                                            # the seeded wheel does not reveal its chances either
     return True
 
 
@@ -115,8 +116,8 @@ def _clean_wheel(d: dict) -> dict:
     out["redistribute"] = d.get("redistribute", "proportional")
     if out["redistribute"] not in engine.REDISTRIBUTE:
         raise SpinError("invalid", "Unknown redistribution mode.")
-    for k in ("allow_free_ticket", "show_probabilities"):
-        out[k] = 1 if d.get(k, 1) in (1, True, "1", "true") else 0
+    out["allow_free_ticket"] = 1 if d.get("allow_free_ticket", 1) in (1, True, "1", "true") else 0
+    out["show_probabilities"] = 1 if d.get("show_probabilities", 0) in (1, True, "1", "true") else 0     # default: hidden
     for k in ("start_at", "end_at"):
         v = d.get(k)
         out[k] = None if not v else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
@@ -221,6 +222,17 @@ async def set_wheel_status(session, admin_id: int, wheel_id: str, status: str) -
     old, w.status = w.status, status
     await admin_log(session, admin_id, "wheel_status", "wheel", w.id, old, status)
     return w
+
+
+async def set_all_probability_visibility(session, admin_id: int, show: bool) -> int:
+    """One switch for every wheel (used by the 'hide chances everywhere' button)."""
+    n = 0
+    for w in (await session.execute(select(SpinWheel).where(SpinWheel.status != "archived"))).scalars().all():
+        if bool(w.show_probabilities) != show:
+            w.show_probabilities = 1 if show else 0
+            n += 1
+    await admin_log(session, admin_id, "odds_visibility", "wheel", "all", "", "shown" if show else "hidden")
+    return n
 
 
 async def delete_wheel(session, admin_id: int, wheel_id: str) -> str:
