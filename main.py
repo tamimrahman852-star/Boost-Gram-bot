@@ -39,6 +39,9 @@ from ads import ads_worker, migrate_ads_buttons, migrate_ads_v2
 from smart.handlers import router as smart_router
 from market.handlers import router as market_router
 from market.models import ensure_market_tables
+from spin.handlers import router as spin_router
+from spin.models import ensure_spin_tables
+from spin.worker import spin_worker
 from market.worker import market_worker
 from smart.worker import smart_worker
 from ton import ton_worker
@@ -113,6 +116,15 @@ async def main():
     except Exception as e:
         logger.warning(f"social tables skipped: {e}")
     try:
+        await ensure_spin_tables()
+        from spin.service import seed_default_wheel
+        async with AsyncSessionLocal() as _s:                 # first start: the old hard-coded wheel becomes an editable one
+            if await seed_default_wheel(_s):
+                logger.info("Lucky Spin: default wheel created from the previous prize list")
+            await _s.commit()
+    except Exception as e:
+        logger.warning(f"spin tables skipped: {e}")
+    try:
         await ensure_market_tables()
     except Exception as e:
         logger.warning(f"market tables skipped: {e}")
@@ -141,6 +153,7 @@ async def main():
 
     # Routers registration
     dp.include_router(smart_router)
+    dp.include_router(spin_router)    # Lucky Spin menu button + admin claim buttons (own texts/callbacks only)
     dp.include_router(market_router)  # marketplace: only its own payloads/callbacks/texts, registered before the older routers
     dp.include_router(start_router)
     dp.include_router(cabinet_router)
@@ -178,6 +191,7 @@ async def main():
     # Start background retention worker
     worker_task = asyncio.create_task(retention_worker(bot))  # noqa: F841 (keep reference)
     ton_task = asyncio.create_task(ton_worker(bot))  # noqa: F841 (TON deposits)
+    spin_task = asyncio.create_task(spin_worker(bot))  # noqa: F841 (expires unclaimed spin prizes)
     market_task = asyncio.create_task(market_worker(bot))  # noqa: F841 (subscription expiry/reminders, escrow auto-release)
     smart_task = asyncio.create_task(smart_worker(bot))  # noqa: F841 (useful daily nudges, Gemini-written)
     ads_task = asyncio.create_task(ads_worker(bot))  # noqa: F841 (channel-monetization scheduler)

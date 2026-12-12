@@ -11,6 +11,8 @@ import api_social as _api_social  # noqa: E402  (connected social accounts, read
 fastapi_app.include_router(_api_social.router)
 import market.api as _market_api  # noqa: E402  (digital marketplace + Premium Seller + escrow)
 fastapi_app.include_router(_market_api.router)
+import spin.api as _spin_api  # noqa: E402  (Lucky Spin Wheel)
+fastapi_app.include_router(_spin_api.router)
 
 
 @fastapi_app.get("/", response_class=HTMLResponse)

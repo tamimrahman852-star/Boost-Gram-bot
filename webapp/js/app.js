@@ -13,10 +13,11 @@ import * as ads from "./views/ads.js";
 import * as growth from "./views/growth.js";
 import * as social from "./views/social.js";
 import * as market from "./views/market.js";
+import * as spin from "./views/spin.js";
 
-const VIEWS = { market, social, perks: growth, analytics: { render: growth.analytics }, home, earn, promote, wallet, me, invite, ads, history: { render: wallet.history }, adaddchannel: { render: ads.addChannel }, adchannel: { render: ads.channel }, adcreate: { render: ads.create }, adcampaign: { render: ads.campaign } };
+const VIEWS = { spin, market, social, perks: growth, analytics: { render: growth.analytics }, home, earn, promote, wallet, me, invite, ads, history: { render: wallet.history }, adaddchannel: { render: ads.addChannel }, adchannel: { render: ads.channel }, adcreate: { render: ads.create }, adcampaign: { render: ads.campaign } };
 const TABS = [["home", "home"], ["earn", "bolt"], ["promote", "megaphone"], ["ads", "trend"], ["wallet", "wallet"], ["me", "user"]];
-const START_MAP = { market: "market", social: "social", perks: "perks", analytics: "analytics", earn: "earn", promote: "promote", ads: "ads", wallet: "wallet", invite: "invite", deposit: "wallet" };
+const START_MAP = { spin: "spin", market: "market", social: "social", perks: "perks", analytics: "analytics", earn: "earn", promote: "promote", ads: "ads", wallet: "wallet", invite: "invite", deposit: "wallet" };
 
 const viewEl = () => document.getElementById("view");
 let stack = [];        // navigation stack of {name, params, tab}

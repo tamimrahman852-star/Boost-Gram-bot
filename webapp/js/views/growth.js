@@ -9,7 +9,7 @@ const G = () => S.config.growth || {};
 const until = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 // ======================== Perks ========================
-export async function render({ root }) {
+export async function render({ root, push }) {
   root.append(h("div", { class: "pagehead" }, h("div", { class: "h1" }, t("perk.title")), h("div", { class: "small muted" }, t("perk.sub"))));
   const body = h("div", { class: "col gap-lg" }, ...skeleton(3, 110));
   root.append(body);
@@ -40,6 +40,10 @@ export async function render({ root }) {
   }
 
   function spinCard() {
+    if (P.wheel_ready) {
+      return h("div", { class: "card tap", onclick: () => push("spin") }, h("div", { class: "row" }, h("div", { class: "ico g2" }, icon("sparkles", 20)), h("div", { class: "grow" },
+        h("div", { class: "h3" }, "🎡 Lucky Spin Wheel"), h("div", { class: "small muted" }, "Spin & Get Amazing Rewards!")), icon("chevR", 18)));
+    }
     const out = h("div", { class: "big num gold-text center", style: { fontSize: "34px", margin: "10px 0", minHeight: "44px" } }, "🎰");
     const left = h("div", { class: "tiny muted center" }, t("perk.spins_left", { n: P.spins_left }));
     const btn = h("button", { class: "btn", onclick: async () => {

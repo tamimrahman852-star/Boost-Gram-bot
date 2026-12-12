@@ -40,6 +40,16 @@ async def _free_spin(session, uid):
                                   .order_by(UserPass.expires_at).limit(1).with_for_update())).scalar_one_or_none()
 
 
+async def _wheel_ready(session) -> bool:
+    """True when the admin-managed Lucky Spin has a published wheel: the Perks screen then opens it instead of the old one-button spin."""
+    try:
+        from sqlalchemy import func as _f, select as _s
+        from spin.models import SpinWheel
+        return bool(await session.scalar(_s(_f.count(SpinWheel.id)).where(SpinWheel.status == "published")))
+    except Exception:
+        return False
+
+
 @router.get("/perks")
 async def perks(ctx: Ctx = Depends(auth)):
     u, today = ctx.user, date.today().isoformat()
@@ -50,6 +60,7 @@ async def perks(ctx: Ctx = Depends(auth)):
         "vip_until": vip.isoformat() if vip else None, "boost_until": boost.isoformat() if boost else None,
         "free_spin": (await _free_spin(ctx.session, u.id)) is not None, "spins_left": max(0, G.SPIN_MAX_PER_DAY - used),
         "prizes": [p for p, _ in G.SPIN_PRIZES], "spin_cost": num(G.SPIN_COST),
+        "wheel_ready": await _wheel_ready(ctx.session),
     }
 
 
