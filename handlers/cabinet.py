@@ -7,7 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 
-from config import BOT_USERNAME, BusinessRules, ADMIN_IDS, STARS_DEPOSIT_ENABLED
+from config import BOT_USERNAME, BusinessRules, ADMIN_IDS, STARS_DEPOSIT_ENABLED, logger
 from database import User, TaskCompletion, Campaign, WithdrawalRequest, Transaction, TransactionType, StarsPayment
 from i18n_filters import MenuText
 from localization import L10N, t
@@ -441,17 +441,33 @@ async def paid(message: Message, session):
         await redis_client.delete(f"paid:{p.telegram_payment_charge_id}")
         return
     # durable idempotency: unique charge id; a replay hits IntegrityError and credits nothing
-    session.add(StarsPayment(user_id=uid, charge_id=p.telegram_payment_charge_id, stars=stars, coins=coins))
     try:
-        await session.flush()
-    except IntegrityError:
-        await session.rollback()
+        session.add(StarsPayment(user_id=uid, charge_id=p.telegram_payment_charge_id, stars=stars, coins=coins))
+        try:
+            await session.flush()
+        except IntegrityError:
+            await session.rollback()
+            return
+        u.balance += coins
+        session.add(Transaction(
+            user_id=uid, amount=coins, type=TransactionType.STAR_TOPUP,
+            description=f"{stars} Stars", reference_id=p.telegram_payment_charge_id[:36],
+            reference_type="stars", balance_after=u.balance,
+        ))
+        await session.commit()
+    except Exception as e:
+        # The user already paid: never swallow this. Roll back, free the redis lock, and alert admins with the charge id (needed for refunds).
+        logger.exception("STARS PAYMENT FAILED uid=%s stars=%s charge=%s", uid, stars, p.telegram_payment_charge_id)
+        try:
+            await session.rollback()
+        except Exception:
+            pass
+        await redis_client.delete(f"paid:{p.telegram_payment_charge_id}")
+        for aid in ADMIN_IDS:
+            try:
+                await message.bot.send_message(aid, f"🚨 Stars top-up FAILED\nuser <code>{uid}</code> · {stars} Stars ({coins:,.0f} GRAM)\ncharge <code>{p.telegram_payment_charge_id}</code>\nerror: {type(e).__name__}", parse_mode=ParseMode.HTML)
+            except Exception:
+                pass
+        await message.answer("⚠️ Payment received but crediting failed. Support has been notified and will add your coins shortly.")
         return
-    u.balance += coins
-    session.add(Transaction(
-        user_id=uid, amount=coins, type=TransactionType.STAR_TOPUP,
-        description=f"{stars} Stars", reference_id=p.telegram_payment_charge_id[:36],
-        reference_type="stars", balance_after=u.balance,
-    ))
-    await session.commit()
     await message.answer(f"✅ +<code>{coins:,.0f}</code> GRAM", parse_mode=ParseMode.HTML)

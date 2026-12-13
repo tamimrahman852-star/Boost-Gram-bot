@@ -72,7 +72,7 @@ class MkSubscription(Base):
     price_stars: Mapped[int] = mapped_column(Integer)
     starts_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
-    charge_id: Mapped[Optional[str]] = mapped_column(String(128), unique=True)
+    charge_id: Mapped[Optional[str]] = mapped_column(String(512), unique=True)
     reminded: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -123,7 +123,7 @@ class MkOrder(Base):
     affiliate_stars: Mapped[int] = mapped_column(Integer, default=0)
     platform_stars: Mapped[int] = mapped_column(Integer, default=0)
     referral_source: Mapped[str] = mapped_column(String(80), default="none")   # "none" or "affiliate:<ref>"
-    charge_id: Mapped[Optional[str]] = mapped_column(String(128), unique=True)
+    charge_id: Mapped[Optional[str]] = mapped_column(String(512), unique=True)
     delivery_text: Mapped[str] = mapped_column(Text, default="")
     delivery_ref: Mapped[str] = mapped_column(String(500), default="")         # link, or "doc:<file_id>" / "photo:<file_id>" / "video:<file_id>"
     delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

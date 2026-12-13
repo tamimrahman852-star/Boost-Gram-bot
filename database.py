@@ -440,7 +440,7 @@ class StarsPayment(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
-    charge_id: Mapped[str] = mapped_column(String(128), unique=True)
+    charge_id: Mapped[str] = mapped_column(String(512), unique=True)
     stars: Mapped[int] = mapped_column(Integer)
     coins: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -678,6 +678,8 @@ _AD_COLUMNS += [
     ("campaigns", "target_niche", "VARCHAR(48)"), ("campaigns", "featured_until", "TIMESTAMP WITH TIME ZONE"),
     ("withdrawal_requests", "risk_hold", "BOOLEAN DEFAULT FALSE"), ("withdrawal_requests", "risk_reason", "VARCHAR(255)"),
 ]
+# Telegram's payment charge ids can exceed 128 chars; widen existing columns (create_all never alters tables)
+_WIDEN_CHARGE = [("stars_payments", "charge_id"), ("mk_subscription", "charge_id"), ("mk_order", "charge_id")]
 _AD_RELAX = [("ad_channels", "price_per_post"), ("ad_campaigns", "max_price_per_post"), ("ad_placements", "price"), ("ad_placements", "fee")]
 
 
@@ -703,3 +705,10 @@ async def ensure_new_tables():
                     await conn.execute(_t(f"ALTER TABLE {table} ALTER COLUMN {col} SET DEFAULT 0"))
             except Exception:
                 pass
+    if engine.dialect.name == "postgresql":
+        for table, col in _WIDEN_CHARGE:
+            try:
+                async with engine.begin() as conn:
+                    await conn.execute(_t(f"ALTER TABLE {table} ALTER COLUMN {col} TYPE VARCHAR(512)"))
+            except Exception:
+                pass                                                          # table not created yet / already widened
