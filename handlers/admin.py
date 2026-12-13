@@ -2,7 +2,7 @@ from decimal import Decimal
 from sqlalchemy import select, func
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.enums import ParseMode
 from aiogram.fsm.context import FSMContext
 
@@ -282,3 +282,118 @@ async def admin_i18n_status(message: Message):
         await message.answer("🔎 " + "\n".join(f"{esc(m)}: {esc(r)}" for m, r in results), parse_mode=ParseMode.HTML)
         return
     await message.answer(text, parse_mode=ParseMode.HTML)
+
+
+# ----------------------------- all admin commands + message a user -----------------------------
+ADMIN_COMMANDS_TEXT = (
+    "📖 <b>All admin commands</b>\n"
+    "<i>Only admins can use these. Tap a command to copy it.</i>\n\n"
+    "<b>👑 General</b>\n"
+    "<code>/admin</code> – this panel (coins, reports, withdrawals, deposits, vouchers, broadcast, disputes, ban, stats)\n"
+    "<code>/cmds</code> – show this list\n"
+    "<code>/msg USER_ID text</code> – send a message to one user\n"
+    "<code>/broadcast</code> – send a message to all users\n"
+    "<code>/owner</code> – owner stats snapshot\n"
+    "<code>/i18n</code> – language files / auto-translation status\n\n"
+    "<b>🎟 Vouchers</b>\n"
+    "<code>/voucher AMOUNT MAX_USES [DAYS] [CODE]</code> – create a voucher (e.g. <code>/voucher 50000 100 7 EID2026</code>)\n"
+    "<code>/voucher_off CODE</code> – disable a voucher\n\n"
+    "<b>🤖 Smart / AI</b>\n"
+    "<code>/push AUDIENCE | message</code> – AI push (AUDIENCE = new, old, active, all or a user_id)\n"
+    "<code>/digest</code> – run today's smart digest now\n"
+    "<code>/gemini</code> – test if Gemini is working\n\n"
+    "<b>🏪 Marketplace</b>\n"
+    "<code>/mkadmin</code> – marketplace admin screen\n"
+    "<code>/mkset key value</code> – change a marketplace setting\n"
+    "<code>/mkgrant user_id monthly|yearly|days [note]</code> – give free Premium Seller\n"
+    "<code>/mkrevoke user_id</code> – end gifted Premium\n"
+    "<code>/mkdiscount user_id pct [days]</code> – custom discount (0 removes)\n"
+    "<code>/mkbalance user_id</code> – seller Stars balance\n"
+    "<code>/mkpayout user_id stars</code> – record a manual payout\n\n"
+    "<b>🎡 Lucky Spin</b>\n"
+    "Prize claims arrive as Approve / Reject buttons in your admin chat; the wheel builder is in the Mini App (admin tab)."
+)
+
+
+@router.message(Command("cmds"))
+async def admin_cmds_cmd(message: Message):
+    if message.from_user.id not in ADMIN_IDS or message.chat.type != "private":
+        return
+    await message.answer(ADMIN_COMMANDS_TEXT, parse_mode=ParseMode.HTML)
+
+
+@router.callback_query(F.data == "adm:cmds")
+async def admin_cmds_cb(query: CallbackQuery):
+    if query.from_user.id not in ADMIN_IDS:
+        await query.answer()
+        return
+    await query.message.answer(ADMIN_COMMANDS_TEXT, parse_mode=ParseMode.HTML)
+    await query.answer()
+
+
+async def _send_to_user(bot: Bot, uid: int, text: str) -> str:
+    """Send plain text to one user. Returns '' on success or a short error."""
+    from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest
+    try:
+        await bot.send_message(uid, text, parse_mode=None)
+        return ""
+    except TelegramForbiddenError:
+        return "user blocked the bot"
+    except TelegramBadRequest as e:
+        return f"Telegram refused: {str(e)[:120]}"
+    except Exception as e:
+        return f"{type(e).__name__}"
+
+
+@router.message(Command("msg"))
+async def admin_msg_cmd(message: Message, command: CommandObject, bot: Bot):
+    """/msg USER_ID text"""
+    if message.from_user.id not in ADMIN_IDS or message.chat.type != "private":
+        return
+    parts = (command.args or "").split(None, 1)
+    if len(parts) != 2 or not parts[0].lstrip("-").isdigit():
+        await message.answer("Usage: <code>/msg USER_ID your message</code>", parse_mode=ParseMode.HTML)
+        return
+    uid, text = int(parts[0]), parts[1].strip()
+    err = await _send_to_user(bot, uid, text)
+    logger.warning(f"ADMIN MSG by {message.from_user.id} -> {uid}: {'ok' if not err else err}")
+    await message.answer(f"✅ Sent to {uid}." if not err else f"❌ Not sent to {uid}: {err}")
+
+
+@router.callback_query(F.data == "adm:msg")
+async def admin_msg_btn(query: CallbackQuery, state: FSMContext):
+    if query.from_user.id not in ADMIN_IDS:
+        await query.answer()
+        return
+    await state.set_state(AdminState.msg_uid)
+    await query.message.answer("✉️ Send the user ID to message:")
+    await query.answer()
+
+
+@router.message(AdminState.msg_uid)
+async def admin_msg_uid(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    try:
+        uid = int((message.text or "").strip())
+    except ValueError:
+        await message.answer("❌ Invalid user ID. Send numbers only.")
+        return
+    await state.update_data(msg_uid=uid)
+    await state.set_state(AdminState.msg_text)
+    await message.answer(f"Now send the message for {uid} (plain text):")
+
+
+@router.message(AdminState.msg_text)
+async def admin_msg_text(message: Message, state: FSMContext, bot: Bot):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    text = (message.text or "").strip()
+    if not text:
+        await message.answer("❌ Send text only.")
+        return
+    uid = (await state.get_data()).get("msg_uid")
+    await state.clear()
+    err = await _send_to_user(bot, uid, text)
+    logger.warning(f"ADMIN MSG by {message.from_user.id} -> {uid}: {'ok' if not err else err}")
+    await message.answer(f"✅ Sent to {uid}." if not err else f"❌ Not sent to {uid}: {err}")

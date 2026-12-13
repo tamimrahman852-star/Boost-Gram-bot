@@ -106,6 +106,8 @@ class AdminState(StatesGroup):
     coins_amount = State()
     ban_uid = State()
     broadcast = State()
+    msg_uid = State()
+    msg_text = State()
 
 
 class DepositState(StatesGroup):

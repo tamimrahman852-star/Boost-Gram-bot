@@ -131,7 +131,9 @@ def admin_kb() -> InlineKeyboardMarkup:
     )
     b.row(InlineKeyboardButton(text="⚖️ Proof disputes", callback_data="adm:disputes"))
     b.row(InlineKeyboardButton(text="🚫 Ban/Unban User", callback_data="adm:ban"))
+    b.row(InlineKeyboardButton(text="✉️ Message a User", callback_data="adm:msg"))
     b.row(InlineKeyboardButton(text="📊 Full Stats", callback_data="adm:stats"))
+    b.row(InlineKeyboardButton(text="📖 All Admin Commands", callback_data="adm:cmds"))
     return b.as_markup()
 
 
