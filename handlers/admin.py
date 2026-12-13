@@ -265,6 +265,10 @@ async def admin_i18n_status(message: Message):
     """/i18n - which languages have manual translation files and how complete each one is."""
     if message.from_user.id not in ADMIN_IDS or message.chat.type != "private":
         return
+    await _i18n_report(message)
+
+
+async def _i18n_report(message: Message):
     import asyncio
     import i18n
     cov = i18n.coverage()
@@ -397,3 +401,61 @@ async def admin_msg_text(message: Message, state: FSMContext, bot: Bot):
     err = await _send_to_user(bot, uid, text)
     logger.warning(f"ADMIN MSG by {message.from_user.id} -> {uid}: {'ok' if not err else err}")
     await message.answer(f"✅ Sent to {uid}." if not err else f"❌ Not sent to {uid}: {err}")
+
+
+# ----------------------------- every admin command as an inline button -----------------------------
+_USAGE = {
+    "voucher": "🎟 <b>Create voucher</b>\n<code>/voucher AMOUNT MAX_USES [DAYS] [CODE]</code>\nExample (tap to copy):\n<code>/voucher 50000 100 7 EID2026</code>",
+    "voucher_off": "🚫 <b>Disable voucher</b>\n<code>/voucher_off CODE</code>\nExample:\n<code>/voucher_off EID2026</code>",
+    "push": "📲 <b>AI push</b>\n<code>/push AUDIENCE | message</code>\nAUDIENCE = new, old, active, all or a user_id\nExample:\n<code>/push active | New Lucky Spin is live!</code>",
+    "mkset": "⚙️ <b>Marketplace setting</b>\n<code>/mkset key value</code>\nOpen 🏪 Marketplace Admin to see all keys and current values.",
+    "mkgrant": "🎁 <b>Give free Premium Seller</b>\n<code>/mkgrant user_id monthly|yearly|days [note]</code>\nExample:\n<code>/mkgrant 123456789 monthly gift</code>",
+    "mkrevoke": "❌ <b>End gifted Premium</b>\n<code>/mkrevoke user_id</code>\nExample:\n<code>/mkrevoke 123456789</code>",
+    "mkdiscount": "🏷 <b>Custom marketplace discount</b>\n<code>/mkdiscount user_id pct(0-90) [days]</code>  (pct 0 removes it)\nExample:\n<code>/mkdiscount 123456789 20 30</code>",
+    "mkbalance": "💰 <b>Seller Stars balance</b>\n<code>/mkbalance user_id</code>\nExample:\n<code>/mkbalance 123456789</code>",
+    "mkpayout": "💸 <b>Record manual seller payout</b>\n<code>/mkpayout user_id stars</code>\nExample:\n<code>/mkpayout 123456789 100</code>",
+}
+
+
+@router.callback_query(F.data.startswith("adm:c:"))
+async def admin_cmd_button(query: CallbackQuery, session, bot: Bot):
+    if query.from_user.id not in ADMIN_IDS:
+        await query.answer()
+        return
+    key = query.data[6:]
+    await query.answer()
+    m = query.message
+    if key in _USAGE:
+        await m.answer(_USAGE[key], parse_mode=ParseMode.HTML)
+        return
+    try:
+        if key == "owner":
+            from smart.owner import snapshot
+            await m.answer(await snapshot(session))
+        elif key == "i18n":
+            await _i18n_report(m)
+        elif key == "gemini":
+            from smart import gemini, settings as S
+            from smart.handlers import HINTS
+            if not S.GEMINI_API_KEY:
+                await m.answer("❌ GEMINI_API_KEY is not set on the server. Add it and redeploy.")
+                return
+            await m.answer("⏳ Testing Gemini…")
+            r = await gemini.self_test()
+            if r["ok"]:
+                await m.answer(f"✅ Gemini works.\nModel: {r['model']}\nSample: {r['sample']}")
+            else:
+                err = r["error"] or "unknown"
+                hint = next((v for k, v in HINTS.items() if f"HTTP {k}" in err or k in err), "")
+                await m.answer(f"❌ Gemini failed: {err}" + (f"\nLikely: {hint}" if hint else ""))
+        elif key == "digest":
+            from smart import notify
+            await m.answer("⏳ Running the digest…")
+            res = await notify.run_digest(bot)
+            await m.answer(f"✅ {res}")
+        elif key == "mkadmin":
+            from market.handlers import admin_screen
+            await admin_screen(m, session)
+    except Exception as e:
+        logger.exception("admin button %s failed", key)
+        await m.answer(f"❌ {type(e).__name__}: {str(e)[:200]}")

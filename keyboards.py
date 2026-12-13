@@ -132,7 +132,21 @@ def admin_kb() -> InlineKeyboardMarkup:
     b.row(InlineKeyboardButton(text="⚖️ Proof disputes", callback_data="adm:disputes"))
     b.row(InlineKeyboardButton(text="🚫 Ban/Unban User", callback_data="adm:ban"))
     b.row(InlineKeyboardButton(text="✉️ Message a User", callback_data="adm:msg"))
-    b.row(InlineKeyboardButton(text="📊 Full Stats", callback_data="adm:stats"))
+    b.row(InlineKeyboardButton(text="📊 Full Stats", callback_data="adm:stats"),
+          InlineKeyboardButton(text="👑 Owner Stats", callback_data="adm:c:owner"))
+    b.row(InlineKeyboardButton(text="🌐 Languages", callback_data="adm:c:i18n"),
+          InlineKeyboardButton(text="🤖 Gemini Test", callback_data="adm:c:gemini"))
+    b.row(InlineKeyboardButton(text="📰 Run Digest", callback_data="adm:c:digest"),
+          InlineKeyboardButton(text="📲 AI Push", callback_data="adm:c:push"))
+    b.row(InlineKeyboardButton(text="🎟 Create Voucher", callback_data="adm:c:voucher"),
+          InlineKeyboardButton(text="🚫 Disable Voucher", callback_data="adm:c:voucher_off"))
+    b.row(InlineKeyboardButton(text="🏪 Marketplace Admin", callback_data="adm:c:mkadmin"))
+    b.row(InlineKeyboardButton(text="⚙️ MK Setting", callback_data="adm:c:mkset"),
+          InlineKeyboardButton(text="🏷 MK Discount", callback_data="adm:c:mkdiscount"))
+    b.row(InlineKeyboardButton(text="🎁 Grant Premium", callback_data="adm:c:mkgrant"),
+          InlineKeyboardButton(text="❌ Revoke Premium", callback_data="adm:c:mkrevoke"))
+    b.row(InlineKeyboardButton(text="💰 Seller Balance", callback_data="adm:c:mkbalance"),
+          InlineKeyboardButton(text="💸 Seller Payout", callback_data="adm:c:mkpayout"))
     b.row(InlineKeyboardButton(text="📖 All Admin Commands", callback_data="adm:cmds"))
     return b.as_markup()
 
