@@ -97,27 +97,35 @@ def split_spend(amount: Decimal) -> tuple[Decimal, Decimal]:
 def bid_bounds(pricing: str) -> dict:
     if pricing == "cpc":
         return {"min": int(AdRules.CPC_MIN), "default": int(AdRules.CPC_DEFAULT), "max": int(AdRules.CPC_MAX)}
+    if pricing == "cpv":
+        return {"min": int(AdRules.CPV_MIN), "default": int(AdRules.CPV_DEFAULT), "max": int(AdRules.CPV_MAX)}
     return {"min": int(AdRules.CPM_MIN), "default": int(AdRules.CPM_DEFAULT), "max": int(AdRules.CPM_MAX)}
 
 
 def allowed_pricing() -> list:
-    return ["cpm", "cpc"] if AdRules.VIEW_SYNC else ["cpc"]
+    return ["cpm", "cpv", "cpc"] if AdRules.VIEW_SYNC else ["cpc"]        # CPM and CPV need the view counter
 
 
 def gross_for(c: AdCampaign, views: int, clicks: int) -> Decimal:
     """What the advertiser owes for this much delivery."""
-    if c.pricing == "cpc":
+    if c.pricing == "cpc":                                           # per click
         return (Decimal(c.bid) * clicks).to_integral_value(rounding="ROUND_DOWN")
-    return (Decimal(c.bid) * views / 1000).to_integral_value(rounding="ROUND_DOWN")
+    if c.pricing == "cpv":                                           # per single view
+        return (Decimal(c.bid) * views).to_integral_value(rounding="ROUND_DOWN")
+    return (Decimal(c.bid) * views / 1000).to_integral_value(rounding="ROUND_DOWN")        # cpm: per 1,000 views
 
 
 def need_to_serve(c: AdCampaign) -> Decimal:
     """Smallest remaining budget at which a new ad is still worth starting."""
+    if c.pricing == "cpv":
+        return Decimal(c.bid) * 1000                                  # about 1,000 views
     return Decimal(c.bid) if c.pricing == "cpm" else Decimal(c.bid) * 3
 
 
 def ecpm(c: AdCampaign, ctr: Decimal) -> Decimal:
     """Expected revenue per 1,000 views, used to rank CPM and CPC bids against each other."""
+    if c.pricing == "cpv":
+        return Decimal(c.bid) * 1000
     return Decimal(c.bid) if c.pricing == "cpm" else Decimal(c.bid) * ctr * 1000
 
 

@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS mk_subscription (
     price_stars    INTEGER     NOT NULL CHECK (price_stars >= 0),                          -- 0 = admin gift (no payment)
     starts_at      TIMESTAMPTZ,
     expires_at     TIMESTAMPTZ,
-    charge_id      VARCHAR(128) UNIQUE,                 -- Telegram payment charge id: makes activation idempotent
+    charge_id      VARCHAR(512) UNIQUE,                 -- Telegram payment charge id: makes activation idempotent
     reminded       INTEGER     NOT NULL DEFAULT 0,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS mk_order (
     affiliate_stars  INTEGER      NOT NULL DEFAULT 0 CHECK (affiliate_stars >= 0),
     platform_stars   INTEGER      NOT NULL DEFAULT 0 CHECK (platform_stars >= 0),
     referral_source  VARCHAR(80)  NOT NULL DEFAULT 'none',   -- 'none' or 'affiliate:<ref>'
-    charge_id        VARCHAR(128) UNIQUE,
+    charge_id        VARCHAR(512) UNIQUE,
     delivery_text    TEXT         NOT NULL DEFAULT '',
     delivery_ref     VARCHAR(500) NOT NULL DEFAULT '',
     delivered_at     TIMESTAMPTZ,

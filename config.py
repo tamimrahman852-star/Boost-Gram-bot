@@ -90,6 +90,10 @@ class AdRules:
     CPC_MIN = Decimal(os.getenv("AD_CPC_MIN", "10000"))
     CPC_MAX = Decimal(os.getenv("AD_CPC_MAX", "1000000"))
     CPC_DEFAULT = Decimal(os.getenv("AD_CPC_DEFAULT", "40000"))
+    # CPV = per single view (equal to CPM / 1,000): the advertiser pays for every counted view
+    CPV_MIN = Decimal(os.getenv("AD_CPV_MIN", "100"))
+    CPV_MAX = Decimal(os.getenv("AD_CPV_MAX", "5000"))
+    CPV_DEFAULT = Decimal(os.getenv("AD_CPV_DEFAULT", "300"))
     DEFAULT_CTR = Decimal("0.01")                                    # used to rank CPC bids against CPM bids until a channel has data
     MIN_BUDGET = Decimal(os.getenv("AD_MIN_BUDGET", "250000"))
     MAX_BUDGET = Decimal("100000000")
@@ -131,7 +135,7 @@ class BusinessRules:
     REFERRAL_XP_BASE = 500
     REFERRAL_TIER_BONUSES = {1: Decimal("0.08"), 2: Decimal("0.05"), 3: Decimal("0.02")}
 
-    STAR_TO_COIN_RATE = Decimal("5000")
+    STAR_TO_COIN_RATE = Decimal("1900")
     PLATFORM_COMMISSION = Decimal("0.15")
 
     WITHDRAWAL_MIN_LEVEL = 30

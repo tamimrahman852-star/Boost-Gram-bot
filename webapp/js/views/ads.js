@@ -3,7 +3,7 @@ import { h, icon, fmt, short, skeleton, sheet, toast, confetti, compressImage, a
 import { t, getLang } from "../i18n.js";
 import { api } from "../api.js";
 import { S, fail, patchUser } from "../state.js";
-import { haptic, openTelegramLink, openLink, mainButton, confirmDialog } from "../tg.js";
+import { haptic, openTelegramLink, openLink, mainButton, confirmDialog, copyText } from "../tg.js";
 
 const AT = { en: { quick: "Promote my channel or page", quick_sub: "Tap a button from a link you added. Clicks are tracked in Connected accounts.", quick_none: "Add your YouTube / Facebook / Instagram link in Profile → Connected accounts to get ready-made Subscribe and Follow buttons.",
     ab: "A/B test (optional)", ab_text: "Variant B text", ab_btn: "Variant B button", ab_hint: "Both versions get a fair trial, then most posts go to the better one automatically.",
@@ -223,7 +223,7 @@ export async function create({ root, replace }) {
         row(t("ads.est_publishers", { n: 100 - com }), money(e.publisher_share)), row(t("ads.est_fee", { n: com }), money(e.platform_fee))) : h("div", { class: "callout warn" }, icon("info", 16), h("div", null, t("ads.est_none"))),
       h("div", { class: "tiny muted", style: { marginTop: "8px" } }, t("ads.escrow_note")));
   };
-  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && (!st.button2_text.trim() === !st.button2_url.trim()) && (!st.text_b.trim() || st.text_b.trim().length >= 10) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * (st.pricing === "cpm" ? 1 : 3)) && st.budget <= S.user.balance; };
+  const valid = () => { const b = bounds(st.pricing); return st.title.trim().length >= 2 && st.text.trim().length >= 10 && st.button_text.trim().length >= 2 && /^https?:\/\//i.test(st.button_url.trim()) && (!st.button2_text.trim() === !st.button2_url.trim()) && (!st.text_b.trim() || st.text_b.trim().length >= 10) && st.bid >= b.min && st.bid <= b.max && st.budget >= Math.max(cfg.min_budget || 0, st.bid * ({ cpm: 1, cpv: 1000, cpc: 3 }[st.pricing] || 3)) && st.budget <= S.user.balance; };
   const sync = () => mainButton.set({ text: t("ads.launch") + " · " + short(st.budget), disabled: !valid() || st.busy, loading: st.busy, onClick: submit });
   const field = (label, el, hint) => h("div", { class: "field" }, h("label", null, label), el, hint && h("div", { class: "hint" }, hint));
   const nin = (key) => h("input", { class: "input num", inputmode: "numeric", value: st[key], oninput: (e) => { st[key] = parseInt(e.target.value.replace(/\D/g, "")) || 0; refreshEst(); sync(); } });
@@ -280,7 +280,7 @@ export async function create({ root, replace }) {
         try { await api.adPreview({ text: st.text.trim(), button_text: st.button_text.trim(), button_url: st.button_url.trim(), button2_text: st.button2_text.trim(), button2_url: st.button2_url.trim(), blob: st.blob }); haptic.ok(); toast(t("ads.preview_sent"), "ok"); }
         catch (er) { fail(er); } b.disabled = false; } }, icon("eye", 18), t("ads.preview_btn")),
       h("div", { class: "h3" }, t("ads.model")), models.length > 1 ? model() : h("div", { class: "callout" }, icon("info", 16), h("div", null, t("ads.cpc_sub"))),
-      field(t(st.pricing === "cpm" ? "ads.bid_cpm" : "ads.bid_cpc"), h("div", { class: "input-wrap" }, nin("bid"), h("span", { class: "suffix" }, "GRAM")), t("ads.bid_hint", { a: fmt(b.min), b: fmt(b.max) })),
+      field(t("ads.bid_" + st.pricing), h("div", { class: "input-wrap" }, nin("bid"), h("span", { class: "suffix" }, "GRAM")), t("ads.bid_hint", { a: fmt(b.min), b: fmt(b.max) })),
       h("div", { class: "h3" }, t("ads.c_budget_title")),
       field(t("ads.c_budget"), h("div", { class: "input-wrap" }, nin("budget"), h("span", { class: "suffix" }, "GRAM")), t("ads.c_budget_hint", { b: fmt(S.user.balance) })),
       h("div", { class: "grid2" }, field(t("ads.c_days"), nin("days")), field(t("ads.c_ppd"), nin("posts_per_day"))),
@@ -315,10 +315,21 @@ export async function campaign({ root, params, replace }) {
   if (c.status === "pending_review") kids.push(h("div", { class: "callout" }, icon("clock", 16), h("div", null, t("ads.review_note"))));
   kids.push(h("div", { class: "card" }, h("div", { class: "row between" }, h("div", null, h("div", { class: "small muted" }, t("ads.remaining")), h("div", { class: "h1 gold-text num", style: { fontSize: "28px" } }, money(c.remaining))), h("div", { style: { textAlign: "end" } }, h("div", { class: "small muted" }, t("ads.spent")), h("div", { class: "h3 num" }, money(c.spent)))),
     h("div", { class: "bar", style: { margin: "12px 0 4px" } }, h("i", { style: { width: Math.min(100, c.budget ? (c.spent / c.budget) * 100 : 0) + "%" } })), h("div", { class: "tiny muted" }, t("ads.budget_of", { b: fmt(c.budget) }))));
-  kids.push(h("div", { class: "card flat mt" }, h("div", { class: "list" }, row(t("ads.model"), t("ads." + c.pricing + "_name")), row(t(c.pricing === "cpm" ? "ads.bid_cpm" : "ads.bid_cpc"), money(c.bid)))));
+  kids.push(h("div", { class: "card flat mt" }, h("div", { class: "list" }, row(t("ads.model"), t("ads." + c.pricing + "_name")), row(t("ads.bid_" + c.pricing), money(c.bid)))));
   kids.push(h("div", { class: "grid2 mt" }, stat(fmt(s.views), t("ads.impressions"), "eye", "g5"), stat(fmt(s.clicks), t("ads.clicks"), "trend", "g2"), stat(pct(s.ctr), t("ads.ctr"), "bolt", "g4"), stat(fmt(s.bot_starts), t("ads.bot_starts"), "bot", "g1"),
     stat(dash(s.cpc, fmt), t("ads.cpc"), "link", "g3"), stat(dash(s.cpm, fmt), t("ads.cpm"), "star", "g5")));
+  kids.push(h("div", { class: "grid2 mt" }, stat(dash(s.cpv, (n) => String(+Number(n).toFixed(2))), t("ads.cpv"), "eye", "g1"), stat(dash(s.cps, fmt), t("ads.cps"), "bot", "g2")));
   kids.push(h("div", { class: "section" }, seriesBlock(d.series)));
+  if (d.by_channel && d.by_channel.length) kids.push(h("div", { class: "section" }, h("div", { class: "head" }, h("div", { class: "h2" }, t("ads.by_channel"))),
+    h("div", { class: "card flat", style: { padding: "2px 14px" } }, h("div", { class: "list" }, ...d.by_channel.map((x) => h("div", { class: "item" },
+      h("div", { class: "grow" }, h("div", { class: "h3", style: { fontSize: "14px" } }, x.title), h("div", { class: "tiny muted" }, fmt(x.views) + " " + t("ads.views") + " · " + fmt(x.clicks) + " " + t("ads.clicks") + " · " + pct(x.ctr) + " CTR")),
+      h("div", { class: "amt num" }, short(x.spent))))))));
+  if (d.by_hour && d.by_hour.length) { const mx = Math.max(0.01, ...d.by_hour.map((x) => x.ctr));
+    kids.push(h("div", { class: "section" }, h("div", { class: "head" }, h("div", { class: "h2" }, t("ads.by_hour"))), h("div", { class: "card flat col", style: { gap: "6px" } },
+      ...d.by_hour.map((x) => h("div", { class: "row", style: { gap: "8px", alignItems: "center" } }, h("div", { class: "tiny num", style: { width: "40px" } }, String(x.hour).padStart(2, "0") + ":00"),
+        h("div", { class: "bar", style: { flex: 1 } }, h("i", { style: { width: (x.ctr / mx) * 100 + "%" } })), h("div", { class: "tiny num", style: { width: "64px", textAlign: "end" } }, pct(x.ctr))))))); }
+  kids.push(h("button", { class: "btn sec", style: { marginTop: "10px" }, onclick: async () => { try { const r = await api.adExport(c.id); if (await copyText(r.csv)) { haptic.ok(); toast(t("ads.exported"), "ok"); } } catch (er) { fail(er); } } }, icon("link", 18), t("ads.export")),
+    h("div", { class: "tiny muted", style: { marginTop: "6px" } }, t("ads.privacy_note")));
   kids.push(h("button", { class: "btn sec", style: { marginTop: "10px" }, onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api.adPreviewCampaign(c.id); haptic.ok(); toast(t("ads.preview_sent"), "ok"); } catch (er) { fail(er); } b.disabled = false; } }, icon("eye", 18), t("ads.preview_btn")));
   if (live || c.status === "finished") {
     const btns = [];

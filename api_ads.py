@@ -50,6 +50,8 @@ def _stats(rows) -> dict:
         # advertiser side: effective cost per click / per 1,000 views (fee included)
         "cpc": num(round(spent / clicks, 2)) if clicks else None,
         "cpm": num(round(spent / views * 1000, 2)) if views else None,
+        "cpv": num(round(spent / views, 4)) if views else None,                      # per single view
+        "cps": num(round(spent / starts, 2)) if starts else None,                    # per bot start (conversion)
         # publisher side: earned (paid + pending) per 1,000 views / per click
         "rpm": num(round((earned + pending) / views * 1000, 2)) if views and (earned + pending) else None,
         "epc": num(round((earned + pending) / clicks, 2)) if clicks and (earned + pending) else None,
@@ -141,7 +143,7 @@ def _rules() -> dict:
         "commission": float(AdRules.COMMISSION), "min_members": AdRules.MIN_MEMBERS, "lifetimes": list(AdRules.LIFETIMES),
         "default_lifetime": AdRules.DEFAULT_LIFETIME, "max_channels": AdRules.MAX_CHANNELS_PER_USER, "min_budget": num(AdRules.MIN_BUDGET),
         "max_strikes": AdRules.MAX_STRIKES, "external_links": AdRules.ALLOW_EXTERNAL_LINKS, "social_links": AdRules.ALLOW_SOCIAL_LINKS, "view_sync": AdRules.VIEW_SYNC,
-        "models": allowed_pricing(), "cpm": bid_bounds("cpm"), "cpc": bid_bounds("cpc"),
+        "models": allowed_pricing(), "cpm": bid_bounds("cpm"), "cpv": bid_bounds("cpv"), "cpc": bid_bounds("cpc"),
         "max_slots": AdRules.MAX_SLOTS, "slot_gap": AdRules.MIN_SLOT_GAP_MIN, "slot_grace": AdRules.SLOT_GRACE_MIN,
         "video_mb": AdRules.VIDEO_MAX_BYTES // (1024 * 1024), "image_mb": AdRules.IMAGE_MAX_BYTES // (1024 * 1024),
         "add_link": f"https://t.me/{BOT_USERNAME}?startchannel=true&admin=post_messages+edit_messages+delete_messages",
@@ -414,8 +416,8 @@ def _bid_ok(ctx: Ctx, pricing: str, bid: Decimal) -> None:
         raise ctx.err("invalid", "❌ এই মডেল এখন চালু নেই।", "❌ That pricing model is not available right now.")
     b = bid_bounds(pricing)
     if not bid.is_finite() or bid != bid.to_integral_value() or not (b["min"] <= bid <= b["max"]):
-        unit = "প্রতি ১০০০ ভিউ" if pricing == "cpm" else "প্রতি ক্লিক"
-        unit_en = "per 1,000 views" if pricing == "cpm" else "per click"
+        unit = {"cpm": "প্রতি ১০০০ ভিউ", "cpv": "প্রতি ভিউ"}.get(pricing, "প্রতি ক্লিক")
+        unit_en = {"cpm": "per 1,000 views", "cpv": "per view"}.get(pricing, "per click")
         raise ctx.err("range", f"❌ বিড {unit} {b['min']:,}–{b['max']:,} GRAM এর মধ্যে হতে হবে।", f"❌ A bid {unit_en} must be between {b['min']:,} and {b['max']:,} GRAM.")
 
 
@@ -433,6 +435,8 @@ async def ads_estimate(pricing: str = "cpm", bid: float = 0, budget: float = 0, 
     if bidd > 0 and bud > 0:
         if pricing == "cpc":
             out["clicks"] = int(bud // bidd)
+        elif pricing == "cpv":
+            out["views"] = int(bud // bidd)
         else:
             out["views"] = int(bud / bidd * 1000)
     return out
@@ -475,7 +479,7 @@ async def ads_create(title: str = Form(...), text: str = Form(...), button_text:
     if not (AdRules.MIN_BUDGET <= bud <= AdRules.MAX_BUDGET) \
             or not (1 <= posts_per_day <= 100 and 1 <= days <= 90 and 0 <= min_members <= 10_000_000 and 0 <= start_in_hours <= 24 * 30):
         raise ctx.err("range", f"❌ বাজেট কমপক্ষে {AdRules.MIN_BUDGET:,.0f} GRAM।", f"❌ Budget or schedule is out of range (minimum budget {AdRules.MIN_BUDGET:,.0f} GRAM).")
-    if bud < bidd * (1 if pricing == "cpm" else 3):
+    if bud < bidd * {"cpm": 1, "cpv": 1000}.get(pricing, 3):
         raise ctx.err("range", "❌ বাজেট আপনার বিডের চেয়ে অন্তত কয়েক গুণ বেশি হতে হবে।", "❌ The budget must be larger than your bid so it can buy at least a few results.")
     file_id = media_type = None
     if media is not None and media.filename:
@@ -558,7 +562,8 @@ async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
     chans = {x.id: x for x in (await ctx.session.execute(select(AdChannel).where(
         AdChannel.id.in_({p.channel_id for p in rows} or {"-"})))).scalars().all()}
     dto = _campaign_dto(c, rows)
-    extra = {"variants": [], "roi": None, "filtered": {"total": 0, "by": {}}, "tips": []}
+    import ads_analytics
+    extra = {"variants": [], "roi": None, "filtered": {"total": 0, "by": {}}, "tips": [], "by_channel": ads_analytics.by_channel(rows, chans), "by_hour": ads_analytics.by_hour(rows)}
     try:                                                     # smart extras must never break the campaign screen
         from smart import fraud
         from smart.ab import summarize
@@ -573,6 +578,16 @@ async def ads_detail(cid: str, days: int = 14, ctx: Ctx = Depends(auth)):
     return {"campaign": dto, "series": _series(rows, min(max(days, 7), 60)),
             "placements": [_placement_dto(p, ch=chans.get(p.channel_id), side="adv") for p in rows[:40]],
             "preview": post_html(c).replace("<i>", "").replace("</i>", ""), **extra}
+
+
+@router.get("/ads/campaigns/{cid}/export")
+async def ads_export(cid: str, ctx: Ctx = Depends(auth)):
+    """The campaign report as CSV text (the Mini App copies it, to paste into a spreadsheet). Aggregated numbers only."""
+    import ads_analytics
+    c = await _own_campaign(ctx, cid)
+    rows = (await ctx.session.execute(select(AdPlacement).where(AdPlacement.campaign_id == cid).order_by(AdPlacement.created_at.desc()).limit(2000))).scalars().all()
+    chans = {x.id: x for x in (await ctx.session.execute(select(AdChannel).where(AdChannel.id.in_({p.channel_id for p in rows} or {"-"})))).scalars().all()}
+    return {"csv": ads_analytics.csv_report(c, _campaign_dto(c, rows)["stats"], rows, chans), "filename": f"campaign-{cid[:8]}.csv"}
 
 
 @router.post("/ads/campaigns/{cid}/{action}")

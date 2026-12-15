@@ -39,6 +39,7 @@ from ads import ads_worker, migrate_ads_buttons, migrate_ads_v2
 from smart.handlers import router as smart_router
 from market.handlers import router as market_router
 from market.models import ensure_market_tables
+from billing.handlers import router as billing_router
 from spin.handlers import router as spin_router
 from spin.models import ensure_spin_tables
 from spin.worker import spin_worker
@@ -153,6 +154,7 @@ async def main():
 
     # Routers registration
     dp.include_router(smart_router)
+    dp.include_router(billing_router)  # /stars_credit (admin recovery of a failed Stars top-up)
     dp.include_router(spin_router)    # Lucky Spin menu button + admin claim buttons (own texts/callbacks only)
     dp.include_router(market_router)  # marketplace: only its own payloads/callbacks/texts, registered before the older routers
     dp.include_router(start_router)
